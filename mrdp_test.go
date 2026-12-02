@@ -1,0 +1,211 @@
+// Copyright 2026 The BB Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package main
+
+import "testing"
+
+func TestQuadratizeCubic(t *testing.T) {
+	p := bitVar(3, 0).Mul(bitVar(3, 1)).Mul(bitVar(3, 2))
+	q, pairs, err := quadratize(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pairs) != 1 || pairs[0] != [2]int{0, 1} || q.n != 4 {
+		t.Fatalf("pairs %v n %d", pairs, q.n)
+	}
+	g, err := p.Glass()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for mask := 0; mask < 8; mask++ {
+		bits := []int{mask & 1, (mask >> 1) & 1, (mask >> 2) & 1}
+		got, err := g.EnergyBits(bits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := p.EvalBits(bits)
+		if got != want {
+			t.Fatalf("bits %v: ising %d want %d", bits, got, want)
+		}
+	}
+}
+
+func TestPellExponent(t *testing.T) {
+	cases := []struct{ b, n, c int }{
+		{2, 0, 1},
+		{2, 1, 2},
+		{2, 2, 4},
+		{3, 1, 3},
+	}
+	for _, tc := range cases {
+		sys, sol, err := PellExponent(tc.b, tc.n, tc.c)
+		if err != nil {
+			t.Fatalf("b=%d n=%d c=%d: %v", tc.b, tc.n, tc.c, err)
+		}
+		if ok, msg := sys.Satisfied(sol); !ok {
+			t.Fatalf("b=%d n=%d c=%d: %s", tc.b, tc.n, tc.c, msg)
+		}
+	}
+	if _, _, err := PellExponent(2, 1, 3); err == nil {
+		t.Fatal("2^1 = 3 was accepted")
+	}
+}
+
+func TestIsingSolvesIncHalt(t *testing.T) {
+	p := Program{
+		{Op: OpInc, Reg: 0, Next: 1},
+		{Op: OpHalt},
+	}
+	want, ok := p.Window(3, 1)
+	if !ok {
+		t.Fatal("window")
+	}
+	sys, sol, err := p.BoundedSystem(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, msg := sys.Satisfied(sol); !ok {
+		t.Fatal(msg)
+	}
+	got, energy, err := p.SolveIsing(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if energy != 0 {
+		t.Fatalf("energy %d", energy)
+	}
+	if !sameFrames(got, want) {
+		t.Fatalf("glass returned %v, window is %v", got, want)
+	}
+}
+
+func TestIsingEnergyMatchesPenalty(t *testing.T) {
+	p := Program{
+		{Op: OpInc, Reg: 0, Next: 1},
+		{Op: OpHalt},
+	}
+	h, err := p.compileHalting(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := h.pen.Glass()
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]int, h.pen.n)
+	var zeros int
+	for mask := 0; mask < 1<<uint(h.pen.n); mask++ {
+		for i := range buf {
+			if mask&(1<<uint(i)) != 0 {
+				buf[i] = 1
+			} else {
+				buf[i] = 0
+			}
+		}
+		want := h.pen.EvalBits(buf)
+		got, err := g.EnergyBits(buf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("mask %b: ising %d, penalty %d", mask, got, want)
+		}
+		if got == 0 {
+			zeros++
+		}
+	}
+	if zeros != 1 {
+		t.Fatalf("penalty has %d zeros, want 1", zeros)
+	}
+}
+
+func TestIsingSolvesDecToHalt(t *testing.T) {
+	p := Program{
+		{Op: OpDec, Reg: 0, Pos: 1, Zero: 2},
+		{Op: OpHalt},
+		{Op: OpHalt},
+	}
+	want, ok := p.Window(3, 1)
+	if !ok {
+		t.Fatal("window")
+	}
+	got, _, err := p.SolveIsing(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameFrames(got, want) {
+		t.Fatalf("glass returned %v, window is %v", got, want)
+	}
+}
+
+func TestIsingSolvesIncThenDec(t *testing.T) {
+	p := Program{
+		{Op: OpInc, Reg: 0, Next: 1},
+		{Op: OpDec, Reg: 0, Pos: 2, Zero: 2},
+		{Op: OpHalt},
+	}
+	want, ok := p.Window(4, 1)
+	if !ok {
+		t.Fatal("window")
+	}
+	if want[1].A != 1 || want[2].A != 0 || want[2].PC != 2 {
+		t.Fatalf("window %v", want)
+	}
+	got, _, err := p.SolveIsing(4, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameFrames(got, want) {
+		t.Fatalf("glass returned %v, window is %v", got, want)
+	}
+}
+
+func TestIsingRejectsLoop(t *testing.T) {
+	p := Program{{Op: OpDec, Reg: 0, Pos: 0, Zero: 0}}
+	_, energy, err := p.SolveIsing(2, 1)
+	if err == nil {
+		t.Fatal("loop produced a halting run")
+	}
+	if energy <= 0 {
+		t.Fatalf("ground energy %d, want a positive penalty", energy)
+	}
+	sys, sol, err := p.BoundedSystem(2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := sys.Satisfied(sol); ok {
+		t.Fatal("zero assignment satisfies a machine with no halt")
+	}
+}
+
+func TestWidthTwoRunSatisfiesSystem(t *testing.T) {
+	p := Program{
+		{Op: OpInc, Reg: 0, Next: 1},
+		{Op: OpInc, Reg: 0, Next: 2},
+		{Op: OpHalt},
+	}
+	sys, sol, err := p.BoundedSystem(4, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, msg := sys.Satisfied(sol); !ok {
+		t.Fatal(msg)
+	}
+	if _, _, err := p.SolveIsing(4, 2); err == nil {
+		t.Fatal("28-spin glass was enumerated")
+	}
+}
+
+func sameFrames(a, b []Frame) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
