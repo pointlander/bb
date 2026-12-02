@@ -79,6 +79,10 @@ func TestChampionTrace(t *testing.T) {
 	if ok, msg := sys.Satisfied(sol); !ok {
 		t.Fatal(msg)
 	}
+	if eqs, unknowns, err := w.Check(); err != nil || eqs != len(sys.Eqs) || unknowns != len(sys.Names) {
+		t.Fatalf("check eqs=%d unknowns=%d err=%v, system eqs=%d unknowns=%d",
+			eqs, unknowns, err, len(sys.Eqs), len(sys.Names))
+	}
 }
 
 func leftInt(tape map[int]int, h int) int {
@@ -193,6 +197,10 @@ func TestTNF(t *testing.T) {
 			if ok, msg := sys.Satisfied(sol); !ok {
 				t.Fatalf("%s: %s", row.tm, msg)
 			}
+			if eqs, unknowns, err := w.Check(); err != nil || eqs != len(sys.Eqs) || unknowns != len(sys.Names) {
+				t.Fatalf("%s: check eqs=%d unknowns=%d err=%v, system eqs=%d unknowns=%d",
+					row.tm, eqs, unknowns, err, len(sys.Eqs), len(sys.Names))
+			}
 		}
 	}
 	for _, tm := range nonhalt {
@@ -206,6 +214,10 @@ func TestTNF(t *testing.T) {
 			sys, sol := w.System()
 			if ok, msg := sys.Satisfied(sol); !ok {
 				t.Fatalf("%s: %s", tm, msg)
+			}
+			if eqs, unknowns, err := w.Check(); err != nil || eqs != len(sys.Eqs) || unknowns != len(sys.Names) {
+				t.Fatalf("%s: check eqs=%d unknowns=%d err=%v, system eqs=%d unknowns=%d",
+					tm, eqs, unknowns, err, len(sys.Eqs), len(sys.Names))
 			}
 			if steps, ones, halted := tapeRun(m, 40); halted {
 				t.Fatalf("%s certificate %s but the tape run halted at %d with %d ones", tm, w.Kind, steps, ones)
@@ -251,7 +263,7 @@ func tapeRun(m Machine, limit int) (steps, ones int, halted bool) {
 }
 
 func TestTapeAgreesOnHalting(t *testing.T) {
-	for _, m := range AllMachines() {
+	_, err := EachMachine(func(m Machine) error {
 		w := Solve(m, 48)
 		// Run well past the longest certificate (step 8) so a mistaken
 		// non-halting certificate still has to survive a long blank-tape run.
@@ -269,6 +281,10 @@ func TestTapeAgreesOnHalting(t *testing.T) {
 		default:
 			t.Fatalf("%s: %s", m, w.Kind)
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

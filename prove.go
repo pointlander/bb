@@ -44,22 +44,22 @@ func (p Proof) String() string {
 // step count and its ones count. A cycler or translated-cycler solution
 // proves that the machine never halts, so it does not contribute.
 // limit is the maximum number of steps searched for a certificate.
+//
+// Machines are visited one at a time. Each equation is evaluated as it
+// is built and then discarded. Prove retains the census.
 func Prove(limit int) (Proof, error) {
-	ms := AllMachines()
 	var p Proof
-	p.Machines = len(ms)
 	var pending []string
-	for _, m := range ms {
+	n, err := EachMachine(func(m Machine) error {
 		w := Solve(m, limit)
 		switch w.Kind {
 		case KindHalt, KindCycler, KindRight, KindLeft, KindNoHalt:
-			sys, sol := w.System()
-			ok, msg := sys.Satisfied(sol)
-			if !ok {
-				return p, fmt.Errorf("%s: %s", m, msg)
+			eqs, unknowns, cerr := w.Check()
+			if cerr != nil {
+				return fmt.Errorf("%s: %s", m, cerr)
 			}
-			p.Equations += len(sys.Eqs)
-			p.Unknowns += len(sys.Names)
+			p.Equations += eqs
+			p.Unknowns += unknowns
 			switch w.Kind {
 			case KindHalt:
 				p.Halt++
@@ -99,6 +99,11 @@ func Prove(limit int) (Proof, error) {
 				pending = append(pending, fmt.Sprintf("%s (%s)", m, w.Kind))
 			}
 		}
+		return nil
+	})
+	p.Machines = n
+	if err != nil {
+		return p, err
 	}
 	if missed := p.Machines - p.Halt - p.Cycler - p.Right - p.Left - p.NoHalt; missed != 0 {
 		return p, fmt.Errorf("%d machines had no certificate: %s", missed, strings.Join(pending, "; "))

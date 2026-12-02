@@ -322,10 +322,25 @@ func noHaltTransition(m Machine) bool {
 // integer head H_abs satisfies H = H_abs + T ≥ 0. The shift cancels in
 // every difference, so the record inequalities are unchanged.
 func (w Witness) System() (System, Solution) {
-	if w.Kind == KindNoHalt {
-		return noHaltSystem(w.M)
+	return w.build(false).system()
+}
+
+// Check evaluates each equation of w as it is built and discards the
+// polynomial. The solution vector is kept until the check returns,
+// because a later equation indexes unknowns created earlier.
+func (w Witness) Check() (equations, unknowns int, err error) {
+	b := w.build(true)
+	if b.fail != "" {
+		return 0, 0, fmt.Errorf("%s", b.fail)
 	}
-	b := &builder{}
+	return b.checked, len(b.names), nil
+}
+
+func (w Witness) build(stream bool) *builder {
+	if w.Kind == KindNoHalt {
+		return noHaltBuilder(w.M, stream)
+	}
+	b := &builder{stream: stream}
 	T := len(w.Snaps) - 1
 	margin := T
 	q := make([]Var, T+1)
@@ -378,7 +393,7 @@ func (w Witness) System() (System, Solution) {
 	default:
 		panic(fmt.Sprintf("no Diophantine system for kind %s", w.Kind))
 	}
-	return b.system()
+	return b
 }
 
 func emitRunning(b *builder, q []Var, T int) {
@@ -482,11 +497,11 @@ func transitionPolys(m Machine, q, s Var) (write, dir, next Poly) {
 	return write, dir, next
 }
 
-// noHaltSystem is the system for a machine whose four transitions all
-// stay in {A, B}. A halting step would need a transition into state 2,
-// and each equation n(n-1) = 0 rules that out.
-func noHaltSystem(m Machine) (System, Solution) {
-	b := &builder{}
+// noHaltBuilder builds the system for a machine whose four transitions
+// all stay in {A, B}. A halting step would need a transition into state
+// 2, and each equation n(n-1) = 0 rules that out.
+func noHaltBuilder(m Machine, stream bool) *builder {
+	b := &builder{stream: stream}
 	for st := 0; st < 2; st++ {
 		for sym := 0; sym < 2; sym++ {
 			tr := m.T[st][sym]
@@ -496,7 +511,7 @@ func noHaltSystem(m Machine) (System, Solution) {
 			b.eq(fmt.Sprintf("transition %d%d does not halt", st, sym), mul(nP, sub(nP, con(1))))
 		}
 	}
-	return b.system()
+	return b
 }
 
 // emitOnes forces the named ones-count to be the number of 1-bits on

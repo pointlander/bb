@@ -260,6 +260,12 @@ type builder struct {
 	names []string
 	val   []int
 	eqs   []Eq
+	// stream evaluates each equation against val and drops the
+	// polynomial. The solution vector stays, because a later equation
+	// indexes unknowns created earlier.
+	stream  bool
+	checked int
+	fail    string
 }
 
 func (b *builder) fresh(name string, value int) Var {
@@ -273,7 +279,17 @@ func (b *builder) fresh(name string, value int) Var {
 }
 
 func (b *builder) eq(desc string, p Poly) {
-	b.eqs = append(b.eqs, Eq{Desc: desc, P: p})
+	if !b.stream {
+		b.eqs = append(b.eqs, Eq{Desc: desc, P: p})
+		return
+	}
+	b.checked++
+	if b.fail != "" {
+		return
+	}
+	if got := p.Eval(b.val); got != 0 {
+		b.fail = fmt.Sprintf("eq %d (%s): %s = %d, want 0", b.checked, desc, p.String(b.names), got)
+	}
 }
 
 func (b *builder) system() (System, Solution) {

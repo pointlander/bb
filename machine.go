@@ -113,40 +113,52 @@ func MustParse(s string) Machine {
 	return m
 }
 
-// AllMachines enumerates every total 2-state 2-symbol machine.
+// EachMachine visits every total 2-state 2-symbol machine.
 // Each of the four transitions has 2 writes, 2 directions, and 3 next
 // states (A, B, or halt), so there are 12^4 = 20736 machines. This is
 // Radó's set: a halting transition still writes and moves, and that
 // step counts.
-func AllMachines() []Machine {
+//
+// The machine passed to visit is not retained. A non-nil error from
+// visit stops the walk. The returned count includes the machine that
+// failed.
+func EachMachine(visit func(Machine) error) (int, error) {
 	const choices = 12
-	out := make([]Machine, 0, 20736)
+	var n int
+	var err error
 	var cur [4]Trans
 	var rec func(int)
 	rec = func(i int) {
+		if err != nil {
+			return
+		}
 		if i == 4 {
 			var m Machine
 			m.T[0][0] = cur[0]
 			m.T[0][1] = cur[1]
 			m.T[1][0] = cur[2]
 			m.T[1][1] = cur[3]
-			out = append(out, m)
+			n++
+			err = visit(m)
 			return
 		}
-		for n := 0; n <= 2; n++ {
+		for next := 0; next <= 2; next++ {
 			for d := 0; d <= 1; d++ {
 				for w := 0; w <= 1; w++ {
-					cur[i] = Trans{Write: w, Dir: d, Next: n, Defined: true}
+					cur[i] = Trans{Write: w, Dir: d, Next: next, Defined: true}
 					rec(i + 1)
 				}
 			}
 		}
 	}
 	rec(0)
-	if len(out) != choices*choices*choices*choices {
+	if err != nil {
+		return n, err
+	}
+	if n != choices*choices*choices*choices {
 		panic("enumeration size")
 	}
-	return out
+	return n, nil
 }
 
 // A Snap is one configuration, as three natural numbers and a head
