@@ -1,0 +1,304 @@
+// Copyright 2026 The BB Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package main
+
+import "testing"
+
+func TestChampionTrace(t *testing.T) {
+	m := MustParse("1RB1LB_1LA1RZ")
+	// Hand trace. Each line is the configuration before the step,
+	// then the expected head and the cells that hold a 1.
+	type row struct {
+		q    int
+		h    int
+		ones []int
+	}
+	want := []row{
+		{q: 0, h: 0},
+		{q: 1, h: 1, ones: []int{0}},
+		{q: 0, h: 0, ones: []int{0, 1}},
+		{q: 1, h: -1, ones: []int{0, 1}},
+		{q: 0, h: -2, ones: []int{-1, 0, 1}},
+		{q: 1, h: -1, ones: []int{-2, -1, 0, 1}},
+		{q: 2, h: 0, ones: []int{-2, -1, 0, 1}},
+	}
+	tape := map[int]int{}
+	h := 0
+	q := 0
+	snap := Snap{}
+	for step, row := range want {
+		if q != row.q || h != row.h {
+			t.Fatalf("step %d: map state (%d,%d), want (%d,%d)", step, q, h, row.q, row.h)
+		}
+		if snap.Q != row.q || snap.H != row.h || snap.L != leftInt(tape, h) || snap.R != rightInt(tape, h) {
+			t.Fatalf("step %d: snap %+v, want q=%d h=%d L=%d R=%d",
+				step, snap, row.q, row.h, leftInt(tape, h), rightInt(tape, h))
+		}
+		got := map[int]int{}
+		for _, c := range row.ones {
+			got[c] = 1
+		}
+		for c, v := range tape {
+			if v != got[c] {
+				t.Fatalf("step %d: cell %d = %d, want %d", step, c, v, got[c])
+			}
+		}
+		for c := range got {
+			if tape[c] != 1 {
+				t.Fatalf("step %d: cell %d is blank, want 1", step, c)
+			}
+		}
+		if q == 2 {
+			break
+		}
+		sym := tape[h]
+		tr := m.T[q][sym]
+		tape[h] = tr.Write
+		if tr.Dir == 1 {
+			h++
+		} else {
+			h--
+		}
+		q = tr.Next
+		var err error
+		snap, err = m.Step(snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if q != 2 {
+		t.Fatal("champion did not halt")
+	}
+	w := Solve(m, 16)
+	if w.Kind != KindHalt || w.Steps() != 6 || w.Ones != 4 {
+		t.Fatalf("champion solved as %s steps=%d ones=%d", w.Kind, w.Steps(), w.Ones)
+	}
+	sys, sol := w.System()
+	if ok, msg := sys.Satisfied(sol); !ok {
+		t.Fatal(msg)
+	}
+}
+
+func leftInt(tape map[int]int, h int) int {
+	n := 0
+	pow := 1
+	for c := h - 1; c >= h-32; c-- {
+		if tape[c] != 0 {
+			n += pow
+		}
+		// Stop once the remaining cells are blank.
+		blank := true
+		for k := c - 1; k >= h-32; k-- {
+			if tape[k] != 0 {
+				blank = false
+				break
+			}
+		}
+		pow *= 2
+		if blank {
+			break
+		}
+	}
+	return n
+}
+
+func rightInt(tape map[int]int, h int) int {
+	n := 0
+	pow := 1
+	for c := h; c <= h+32; c++ {
+		if tape[c] != 0 {
+			n += pow
+		}
+		blank := true
+		for k := c + 1; k <= h+32; k++ {
+			if tape[k] != 0 {
+				blank = false
+				break
+			}
+		}
+		pow *= 2
+		if blank {
+			break
+		}
+	}
+	return n
+}
+
+func TestTNF(t *testing.T) {
+	halt := []struct {
+		tm    string
+		steps int
+		ones  int
+	}{
+		{"1RB1LB_1LA1RZ", 6, 4},
+		{"1RB1RZ_1LB1LA", 6, 3},
+		{"1RB0LB_1LA1RZ", 6, 3},
+		{"1RB1RZ_0LB1LA", 6, 2},
+		{"1RB1LA_1LA1RZ", 5, 3},
+		{"1RB1LA_0LA1RZ", 5, 2},
+		{"1RB1RZ_1LB1RA", 4, 2},
+		{"1RB1RB_1LA1RZ", 4, 2},
+		{"1RB1RZ_1LB0RA", 4, 1},
+		{"1RB0RB_1LA1RZ", 4, 1},
+		{"1RB1RZ_1LA---", 3, 2},
+		{"1RB---_1LB1RZ", 3, 2},
+		{"1RB1RZ_0LA---", 3, 1},
+		{"1RB---_0LB1RZ", 3, 1},
+		{"1RB---_1RZ---", 2, 2},
+	}
+	nonhalt := []string{
+		"1RB0RB_0LA---",
+		"1RB1RB_0LA---",
+		"1RB---_0LB1RB",
+		"1RB1RA_1LA---",
+		"1RB1LB_0LA---",
+		"1RB0RA_1LA---",
+		"1RB0LB_0LA---",
+		"1RB1RA_0LA---",
+		"1RB---_1LB1RB",
+		"1RB---_0LB1RA",
+		"1RB---_0LB0LA",
+		"1RB0RA_0LA---",
+		"1RB0LA_1LA---",
+		"1RB0LA_0LA---",
+		"1RB---_1LB0LA",
+		"1RB---_0LB0RA",
+		"1RB---_1RA---",
+		"1RB---_0RA---",
+		"1RB---_1LB0RB",
+		"1RB---_1LB0LB",
+		"1RB---_0LB1LB",
+		"1RB---_1LB1LB",
+		"1RB---_0LB0RB",
+		"1RB---_0LB0LB",
+		"1RB---_0RB---",
+		"1RB---_1RB---",
+	}
+	fills := []Trans{
+		{Write: 1, Dir: 1, Next: 2, Defined: true},
+		{Write: 0, Dir: 0, Next: 0, Defined: true},
+	}
+	for _, row := range halt {
+		base := MustParse(row.tm)
+		for _, fill := range fills {
+			m := complete(base, fill)
+			w := Solve(m, 32)
+			if w.Kind != KindHalt || w.Steps() != row.steps || w.Ones != row.ones {
+				t.Fatalf("%s filled %v: got %s steps=%d ones=%d, want halt %d %d",
+					row.tm, fill, w.Kind, w.Steps(), w.Ones, row.steps, row.ones)
+			}
+			sys, sol := w.System()
+			if ok, msg := sys.Satisfied(sol); !ok {
+				t.Fatalf("%s: %s", row.tm, msg)
+			}
+		}
+	}
+	for _, tm := range nonhalt {
+		base := MustParse(tm)
+		for _, fill := range fills {
+			m := complete(base, fill)
+			w := Solve(m, 32)
+			if w.Kind != KindCycler && w.Kind != KindRight && w.Kind != KindLeft && w.Kind != KindNoHalt {
+				t.Fatalf("%s filled %+v: got %s, want a non-halting certificate", tm, fill, w.Kind)
+			}
+			sys, sol := w.System()
+			if ok, msg := sys.Satisfied(sol); !ok {
+				t.Fatalf("%s: %s", tm, msg)
+			}
+			if steps, ones, halted := tapeRun(m, 40); halted {
+				t.Fatalf("%s certificate %s but the tape run halted at %d with %d ones", tm, w.Kind, steps, ones)
+			}
+		}
+	}
+}
+
+func complete(m Machine, fill Trans) Machine {
+	for st := 0; st < 2; st++ {
+		for sym := 0; sym < 2; sym++ {
+			if !m.T[st][sym].Defined {
+				m.T[st][sym] = fill
+			}
+		}
+	}
+	return m
+}
+
+// tapeRun is an independent tape-map simulator. It does not use the
+// half-tape integer encoding.
+func tapeRun(m Machine, limit int) (steps, ones int, halted bool) {
+	tape := map[int]int{}
+	h := 0
+	q := 0
+	for steps = 1; steps <= limit; steps++ {
+		tr := m.T[q][tape[h]]
+		tape[h] = tr.Write
+		if tr.Dir == 1 {
+			h++
+		} else {
+			h--
+		}
+		q = tr.Next
+		if q == 2 {
+			for _, v := range tape {
+				ones += v
+			}
+			return steps, ones, true
+		}
+	}
+	return limit, 0, false
+}
+
+func TestTapeAgreesOnHalting(t *testing.T) {
+	for _, m := range AllMachines() {
+		w := Solve(m, 48)
+		// Run well past the longest certificate (step 8) so a mistaken
+		// non-halting certificate still has to survive a long blank-tape run.
+		steps, ones, halted := tapeRun(m, 256)
+		switch w.Kind {
+		case KindHalt:
+			if !halted || steps != w.Steps() || ones != w.Ones {
+				t.Fatalf("%s: certificate halts in %d with %d ones, tape run halted=%v steps=%d ones=%d",
+					m, w.Steps(), w.Ones, halted, steps, ones)
+			}
+		case KindCycler, KindRight, KindLeft, KindNoHalt:
+			if halted {
+				t.Fatalf("%s: %s certificate but tape run halted in %d steps", m, w.Kind, steps)
+			}
+		default:
+			t.Fatalf("%s: %s", m, w.Kind)
+		}
+	}
+}
+
+func TestBB2(t *testing.T) {
+	proof, err := Prove(48)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proof.Machines != 20736 {
+		t.Fatalf("machines = %d, want 20736", proof.Machines)
+	}
+	if proof.BB != 6 || proof.Sigma != 4 {
+		t.Fatalf("BB(2)=%d Σ(2)=%d, want 6 and 4", proof.BB, proof.Sigma)
+	}
+	if !contains(proof.StepChamps, "1RB1LB_1LA1RZ") {
+		t.Fatalf("step champions %v omit 1RB1LB_1LA1RZ", proof.StepChamps)
+	}
+	if !contains(proof.SigmaChamps, "1RB1LB_1LA1RZ") {
+		t.Fatalf("ones champions %v omit 1RB1LB_1LA1RZ", proof.SigmaChamps)
+	}
+	if proof.Halt+proof.Cycler+proof.Right+proof.Left+proof.NoHalt != proof.Machines {
+		t.Fatalf("census does not add up: %+v", proof)
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
