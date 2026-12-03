@@ -367,10 +367,11 @@ func cutoffHolds(u int, v int64) bool {
 const maxExactSpins = 20
 
 // A Verdict is what the bounded oracle can say about a program.
-// Halt is a zero of the MRDP halting polynomial. Unknown from that
-// polynomial is then traced: a repeated configuration is a loop, and a
-// trace with no repeat stays unknown. An increment that never repeats
-// is unknown in every finite box.
+// Halt is a zero of the halting polynomial. Loop is a zero of the loop
+// polynomial: some configuration is reached twice, with the step relation
+// holding in between, and the repeated instruction is not halt. Unknown
+// means this box has neither zero. An increment that never repeats is
+// unknown in every finite box.
 type Verdict int
 
 const (
@@ -641,8 +642,119 @@ func (h box) framesOf(bits []int) ([]Frame, error) {
 	return frames, nil
 }
 
+// A cycle is the loop certificate of a box. u and v are one-hot selectors
+// for two times. The penalty is zero when the step relation holds from the
+// blank start, no frame is a halt instruction, and the configurations
+// selected by u and v agree, with u strictly earlier than v.
+//
+// Theorem. A deterministic register machine that returns to a non-halting
+// configuration repeats that interval forever. The unknowns are the
+// configurations in the box and the two times. Solving the polynomial
+// finds the loop; the instructions are not stepped one by one.
+type cycle struct {
+	trace box
+	pen   BitPoly
+	names []string
+	u, v  []int
+}
+
+// loopCert is the Diophantine form of a cycle inside the box.
+func (p Program) loopCert(h box) (cycle, error) {
+	n := h.pen.n + 2*h.times
+	if n > 64 {
+		return cycle{}, fmt.Errorf("%d bits", n)
+	}
+	c := cycle{
+		trace: h,
+		pen:   widenPoly(h.pen, n),
+		names: make([]string, n),
+		u:     make([]int, h.times),
+		v:     make([]int, h.times),
+	}
+	copy(c.names, h.names)
+	for t := 0; t < h.times; t++ {
+		c.u[t] = h.pen.n + t
+		c.names[c.u[t]] = fmt.Sprintf("u_%d", t)
+		c.v[t] = h.pen.n + h.times + t
+		c.names[c.v[t]] = fmt.Sprintf("v_%d", t)
+	}
+	sumU := bitConst(n, -1)
+	sumV := bitConst(n, -1)
+	for t := 0; t < h.times; t++ {
+		sumU = sumU.Add(bitVar(n, c.u[t]))
+		sumV = sumV.Add(bitVar(n, c.v[t]))
+	}
+	c.pen = c.pen.Add(sumU.Mul(sumU))
+	c.pen = c.pen.Add(sumV.Mul(sumV))
+	for t := 0; t < h.times; t++ {
+		acc := bitConst(n, 0)
+		for s := 0; s <= t; s++ {
+			acc = acc.Add(bitVar(n, c.v[s]))
+		}
+		bad := bitVar(n, c.u[t]).Mul(acc)
+		c.pen = c.pen.Add(bad.Mul(bad))
+	}
+	for _, lane := range h.lanes() {
+		su := bitConst(n, 0)
+		sv := bitConst(n, 0)
+		for t := 0; t < h.times; t++ {
+			su = su.Add(bitVar(n, c.u[t]).Mul(bitVar(n, lane[t])))
+			sv = sv.Add(bitVar(n, c.v[t]).Mul(bitVar(n, lane[t])))
+		}
+		c.pen = c.pen.Add(sqDiff(su, sv))
+	}
+	for t := 0; t < h.times; t++ {
+		for i, ins := range p {
+			if ins.Op == OpHalt {
+				c.pen = c.pen.Add(bitVar(n, h.q[t][i]))
+			}
+		}
+	}
+	return c, nil
+}
+
+// lanes is one slice per program-counter bit and per register bit,
+// indexed by time. The selected frames agree when every lane agrees.
+func (h box) lanes() [][]int {
+	lanes := make([][]int, 0, len(h.q[0])+2*h.width)
+	for i := range h.q[0] {
+		lane := make([]int, h.times)
+		for t := 0; t < h.times; t++ {
+			lane[t] = h.q[t][i]
+		}
+		lanes = append(lanes, lane)
+	}
+	for k := 0; k < h.width; k++ {
+		laneA := make([]int, h.times)
+		laneB := make([]int, h.times)
+		for t := 0; t < h.times; t++ {
+			laneA[t] = h.a[t][k]
+			laneB[t] = h.b[t][k]
+		}
+		lanes = append(lanes, laneA, laneB)
+	}
+	return lanes
+}
+
+func widenPoly(p BitPoly, n int) BitPoly {
+	if n < p.n || n > 64 {
+		panic(fmt.Sprintf("widen %d to %d", p.n, n))
+	}
+	out := p.clone()
+	out.n = n
+	return out
+}
+
+// witness sets the configuration bits of frames and the selectors of one pair.
+func (c cycle) witness(frames []Frame, t0, t1 int) []int {
+	bits := make([]int, c.pen.n)
+	copy(bits, c.trace.assignment(frames))
+	bits[c.u[t0]] = 1
+	bits[c.v[t1]] = 1
+	return bits
+}
+
 // repeatPair returns the earliest repeated non-halting configuration.
-// The machine is deterministic, so that pair repeats forever.
 func repeatPair(p Program, frames []Frame) (t0, t1 int, ok bool) {
 	seen := make(map[Frame]int, len(frames))
 	for t, f := range frames {
@@ -657,20 +769,6 @@ func repeatPair(p Program, frames []Frame) (t0, t1 int, ok bool) {
 		return prev, t, true
 	}
 	return 0, 0, false
-}
-
-// traceVerdict is the loop test used when the MRDP box has no halting
-// solution. The program is run for `times` frames. A repeated
-// configuration is a loop. A halt, or a run of distinct configurations,
-// stays unknown: halt is reported only by the MRDP polynomial.
-func (p Program) traceVerdict(times int) (Verdict, []Frame, error) {
-	frames, halted := p.Run(0, 0, times-1)
-	if !halted {
-		if _, _, ok := repeatPair(p, frames); ok {
-			return VerdictLoop, frames, nil
-		}
-	}
-	return VerdictUnknown, frames, nil
 }
 
 func bitSystem(names []string, pen BitPoly, solBits []int, equation string) (System, Solution) {
@@ -707,40 +805,110 @@ func (p Program) BoundedSystem(times, width int) (System, Solution, error) {
 	return sys, sol, nil
 }
 
-// SolveIsing is the bounded oracle.
-//
-// The glass searches the MRDP halting polynomial. A zero is halt, and
-// the frames are that halting run. Any other ground energy is unknown
-// to MRDP. The program is then traced for `times` frames: a repeated
-// configuration is a loop, and anything else stays unknown.
+// LoopSystem is the Diophantine form of loopCert. The returned solution
+// is the earliest repeated configuration when one fits in the box, and
+// the zero assignment otherwise.
+func (p Program) LoopSystem(times, width int) (System, Solution, error) {
+	h, err := p.compileTrace(times, width)
+	if err != nil {
+		return System{}, Solution{}, err
+	}
+	c, err := p.loopCert(h)
+	if err != nil {
+		return System{}, Solution{}, err
+	}
+	frames, t0, t1, ok := p.cyclingRun(times, width)
+	var solBits []int
+	if ok {
+		solBits = c.witness(frames, t0, t1)
+	} else {
+		solBits = make([]int, c.pen.n)
+	}
+	sys, sol := bitSystem(c.names, c.pen, solBits, "looping run")
+	return sys, sol, nil
+}
+
+// cyclingRun is the run of length times when every register fits in the
+// width and some non-halting configuration occurs twice. It supplies the
+// solution vector of LoopSystem.
+func (p Program) cyclingRun(times, width int) (frames []Frame, t0, t1 int, ok bool) {
+	if times < 2 || width < 1 || width > 30 {
+		return nil, 0, 0, false
+	}
+	frames, halted := p.Run(0, 0, times-1)
+	if halted || len(frames) != times {
+		return nil, 0, 0, false
+	}
+	limit := 1 << uint(width)
+	for _, f := range frames {
+		if f.A < 0 || f.B < 0 || f.A >= limit || f.B >= limit {
+			return nil, 0, 0, false
+		}
+	}
+	t0, t1, ok = repeatPair(p, frames)
+	if !ok {
+		return nil, 0, 0, false
+	}
+	return frames, t0, t1, true
+}
+
+// SolveIsing searches the halting polynomial and, when that has no zero,
+// the loop polynomial. A zero is halt or loop. No zero of either is
+// unknown. The search enumerates spins; it does not step the program.
+// Frames are the configurations in the zero that was found.
 func (p Program) SolveIsing(times, width int) (Verdict, []Frame, error) {
-	h, err := p.compileHalting(times, width)
+	tr, err := p.compileTrace(times, width)
 	if err != nil {
 		return VerdictUnknown, nil, err
 	}
-	if h.pen.n > maxExactSpins {
-		return VerdictUnknown, nil, fmt.Errorf("%d logical spins exceeds the exact search bound of %d", h.pen.n, maxExactSpins)
+	if tr.pen.n > maxExactSpins {
+		return VerdictUnknown, nil, fmt.Errorf("%d logical spins exceeds the exact search bound of %d", tr.pen.n, maxExactSpins)
 	}
-	g, err := h.pen.Glass()
+	verdict, frames, energy, err := searchPoly(tr, p.haltOn(tr), VerdictHalt)
+	if err != nil || energy == 0 {
+		return verdict, frames, err
+	}
+	cyc, err := p.loopCert(tr)
 	if err != nil {
 		return VerdictUnknown, nil, err
+	}
+	if cyc.pen.n > maxExactSpins {
+		return VerdictUnknown, nil, nil
+	}
+	verdict, frames, energy, err = searchPoly(tr, cyc.pen, VerdictLoop)
+	if err != nil || energy != 0 {
+		return verdict, frames, err
+	}
+	if _, _, ok := repeatPair(p, frames); !ok {
+		return VerdictUnknown, nil, fmt.Errorf("loop solution has no repeated configuration")
+	}
+	return VerdictLoop, frames, nil
+}
+
+// searchPoly returns the ground state of pen. Energy 0 yields kind and
+// the configurations decoded from that state. A positive energy yields
+// unknown and no frames.
+func searchPoly(tr box, pen BitPoly, kind Verdict) (Verdict, []Frame, int64, error) {
+	g, err := pen.Glass()
+	if err != nil {
+		return VerdictUnknown, nil, 0, err
 	}
 	bits, energy, err := g.Solve(maxExactSpins)
 	if err != nil {
-		return VerdictUnknown, nil, err
+		return VerdictUnknown, nil, 0, err
 	}
 	if energy < 0 {
-		return VerdictUnknown, nil, fmt.Errorf("halting energy %d is negative", energy)
+		return VerdictUnknown, nil, energy, fmt.Errorf("energy %d is negative", energy)
 	}
-	if got := h.pen.EvalBits(bits); got != energy {
-		return VerdictUnknown, nil, fmt.Errorf("glass energy %d but halting polynomial evaluates to %d", energy, got)
+	if got := pen.EvalBits(bits); got != energy {
+		return VerdictUnknown, nil, energy, fmt.Errorf("glass energy %d but polynomial evaluates to %d", energy, got)
 	}
 	if energy != 0 {
-		return p.traceVerdict(times)
+		return VerdictUnknown, nil, energy, nil
 	}
-	frames, err := h.framesOf(bits)
+	frames, err := tr.framesOf(bits)
 	if err != nil {
-		return VerdictUnknown, nil, err
+		return VerdictUnknown, nil, energy, err
 	}
-	return VerdictHalt, frames, nil
+	return kind, frames, energy, nil
 }
