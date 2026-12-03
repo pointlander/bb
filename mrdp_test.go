@@ -69,12 +69,12 @@ func TestIsingSolvesIncHalt(t *testing.T) {
 	if ok, msg := sys.Satisfied(sol); !ok {
 		t.Fatal(msg)
 	}
-	got, energy, err := p.SolveIsing(3, 1)
+	verdict, got, err := p.SolveIsing(3, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if energy != 0 {
-		t.Fatalf("energy %d", energy)
+	if verdict != VerdictHalt {
+		t.Fatalf("verdict %s", verdict)
 	}
 	if !sameFrames(got, want) {
 		t.Fatalf("glass returned %v, window is %v", got, want)
@@ -131,9 +131,12 @@ func TestIsingSolvesDecToHalt(t *testing.T) {
 	if !ok {
 		t.Fatal("window")
 	}
-	got, _, err := p.SolveIsing(3, 1)
+	verdict, got, err := p.SolveIsing(3, 1)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if verdict != VerdictHalt {
+		t.Fatalf("verdict %s", verdict)
 	}
 	if !sameFrames(got, want) {
 		t.Fatalf("glass returned %v, window is %v", got, want)
@@ -153,23 +156,40 @@ func TestIsingSolvesIncThenDec(t *testing.T) {
 	if want[1].A != 1 || want[2].A != 0 || want[2].PC != 2 {
 		t.Fatalf("window %v", want)
 	}
-	got, _, err := p.SolveIsing(4, 1)
+	verdict, got, err := p.SolveIsing(4, 1)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if verdict != VerdictHalt {
+		t.Fatalf("verdict %s", verdict)
 	}
 	if !sameFrames(got, want) {
 		t.Fatalf("glass returned %v, window is %v", got, want)
 	}
 }
 
-func TestIsingRejectsLoop(t *testing.T) {
+func TestIsingSolvesLoop(t *testing.T) {
 	p := Program{{Op: OpDec, Reg: 0, Pos: 0, Zero: 0}}
-	_, energy, err := p.SolveIsing(2, 1)
-	if err == nil {
-		t.Fatal("loop produced a halting run")
+	verdict, frames, err := p.SolveIsing(1, 1)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if energy <= 0 {
-		t.Fatalf("ground energy %d, want a positive penalty", energy)
+	if verdict != VerdictUnknown {
+		t.Fatalf("one frame has verdict %s, want unknown", verdict)
+	}
+	if len(frames) != 1 {
+		t.Fatalf("frames %v", frames)
+	}
+	verdict, frames, err = p.SolveIsing(2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict != VerdictLoop {
+		t.Fatalf("verdict %s", verdict)
+	}
+	want, halted := p.Run(0, 0, 1)
+	if halted || !sameFrames(frames, want) {
+		t.Fatalf("trace returned %v, run is %v halted=%v", frames, want, halted)
 	}
 	sys, sol, err := p.BoundedSystem(2, 1)
 	if err != nil {
@@ -177,6 +197,80 @@ func TestIsingRejectsLoop(t *testing.T) {
 	}
 	if ok, _ := sys.Satisfied(sol); ok {
 		t.Fatal("zero assignment satisfies a machine with no halt")
+	}
+}
+
+func TestIsingSolvesPeriodTwo(t *testing.T) {
+	p := Program{
+		{Op: OpInc, Reg: 1, Next: 1},
+		{Op: OpDec, Reg: 1, Pos: 0, Zero: 0},
+	}
+	verdict, frames, err := p.SolveIsing(2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict != VerdictUnknown || len(frames) != 2 {
+		t.Fatalf("short box verdict %s frames %v", verdict, frames)
+	}
+	verdict, frames, err = p.SolveIsing(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict != VerdictLoop {
+		t.Fatalf("verdict %s", verdict)
+	}
+	if frames[0] != frames[2] || frames[0] == frames[1] || frames[2].B != 0 || frames[1].B != 1 {
+		t.Fatalf("frames %v", frames)
+	}
+	sys, sol, err := p.BoundedSystem(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := sys.Satisfied(sol); ok {
+		t.Fatal("period-two loop satisfied the halting system")
+	}
+}
+
+func TestIsingUnknownOnDivergence(t *testing.T) {
+	p := Program{{Op: OpInc, Reg: 0, Next: 0}}
+	verdict, frames, err := p.SolveIsing(2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict != VerdictUnknown || len(frames) != 2 || frames[1].A != 1 {
+		t.Fatalf("running verdict %s frames %v", verdict, frames)
+	}
+	verdict, frames, err = p.SolveIsing(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict != VerdictUnknown || len(frames) != 3 || frames[2].A != 2 {
+		t.Fatalf("diverging verdict %s frames %v", verdict, frames)
+	}
+	sys, sol, err := p.BoundedSystem(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := sys.Satisfied(sol); ok {
+		t.Fatal("diverging run satisfied the halting system")
+	}
+}
+
+func TestTraceHaltOutsideWidthStaysUnknown(t *testing.T) {
+	p := Program{
+		{Op: OpInc, Reg: 0, Next: 1},
+		{Op: OpInc, Reg: 0, Next: 2},
+		{Op: OpHalt},
+	}
+	verdict, frames, err := p.SolveIsing(3, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict != VerdictUnknown {
+		t.Fatalf("verdict %s", verdict)
+	}
+	if len(frames) != 3 || frames[2].PC != 2 || frames[2].A != 2 {
+		t.Fatalf("frames %v", frames)
 	}
 }
 

@@ -366,7 +366,32 @@ func cutoffHolds(u int, v int64) bool {
 // maxExactSpins is the largest logical width SolveIsing enumerates.
 const maxExactSpins = 20
 
-type halting struct {
+// A Verdict is what the bounded oracle can say about a program.
+// Halt is a zero of the MRDP halting polynomial. Unknown from that
+// polynomial is then traced: a repeated configuration is a loop, and a
+// trace with no repeat stays unknown. An increment that never repeats
+// is unknown in every finite box.
+type Verdict int
+
+const (
+	VerdictUnknown Verdict = iota
+	VerdictHalt
+	VerdictLoop
+)
+
+func (v Verdict) String() string {
+	switch v {
+	case VerdictHalt:
+		return "halt"
+	case VerdictLoop:
+		return "loop"
+	default:
+		return "unknown"
+	}
+}
+
+// box is one bounded execution: `times` frames, registers in `width` bits.
+type box struct {
 	pen   BitPoly
 	names []string
 	q     [][]int
@@ -376,28 +401,28 @@ type halting struct {
 	width int
 }
 
-// compileHalting is the bounded halting polynomial of p.
+// compileTrace is the polynomial of a legal run inside the box.
 //
 // Time is unrolled across `times` frames and each register across `width`
 // bits, because a spin glass is finite: it can search a box, and the box
-// is this bound. Inside the box the equations are the register-machine
-// step relation. A zero of the penalty is a halting run from blank
-// registers that fits in the box, frozen after the halt instruction.
-// The variable count grows with the box. The uniform polynomial, whose
-// unknown count does not, replaces the powering step by PellExponent;
-// those witnesses are far larger than this box.
-func (p Program) compileHalting(times, width int) (halting, error) {
+// is this bound. A zero is the execution from blank registers, frozen
+// after a halt instruction, with every register value fitting in `width`
+// bits. The machine is deterministic, so there is at most one zero. The
+// variable count grows with the box. The uniform polynomial, whose unknown
+// count does not, replaces the powering step by PellExponent; those
+// witnesses are far larger than this box.
+func (p Program) compileTrace(times, width int) (box, error) {
 	if err := p.validate(); err != nil {
-		return halting{}, err
+		return box{}, err
 	}
 	if times < 1 || width < 1 {
-		return halting{}, fmt.Errorf("times %d width %d", times, width)
+		return box{}, fmt.Errorf("times %d width %d", times, width)
 	}
 	nbits := times * (len(p) + 2*width)
 	if nbits > 64 {
-		return halting{}, fmt.Errorf("%d bits", nbits)
+		return box{}, fmt.Errorf("%d bits", nbits)
 	}
-	h := halting{
+	h := box{
 		pen:   bitConst(nbits, 0),
 		names: make([]string, nbits),
 		q:     make([][]int, times),
@@ -438,20 +463,6 @@ func (p Program) compileHalting(times, width int) (halting, error) {
 		h.pen = h.pen.Add(bitVar(n, h.a[0][k]))
 		h.pen = h.pen.Add(bitVar(n, h.b[0][k]))
 	}
-	haltSum := bitConst(n, 0)
-	halts := 0
-	for i, ins := range p {
-		if ins.Op == OpHalt {
-			haltSum = haltSum.Add(bitVar(n, h.q[times-1][i]))
-			halts++
-		}
-	}
-	if halts == 0 {
-		h.pen = h.pen.Add(bitConst(n, 1))
-	} else {
-		diff := haltSum.Add(bitConst(n, -1))
-		h.pen = h.pen.Add(diff.Mul(diff))
-	}
 	for t := 0; t < times-1; t++ {
 		for i, ins := range p {
 			gate := bitVar(n, h.q[t][i])
@@ -485,7 +496,38 @@ func (p Program) compileHalting(times, width int) (halting, error) {
 	return h, nil
 }
 
-func regBits(h halting, t, reg int) []int {
+// compileHalting is the trace polynomial plus the demand that the last
+// frame is a halt instruction. Freeze carries an earlier halt to the end,
+// so a zero is a halting run that fits in the box.
+func (p Program) compileHalting(times, width int) (box, error) {
+	h, err := p.compileTrace(times, width)
+	if err != nil {
+		return box{}, err
+	}
+	h.pen = p.haltOn(h)
+	return h, nil
+}
+
+// haltOn is the trace penalty plus the demand that the last frame is a
+// halt instruction. A program with no halt instruction is penalized by 1.
+func (p Program) haltOn(h box) BitPoly {
+	n := h.pen.n
+	haltSum := bitConst(n, 0)
+	halts := 0
+	for i, ins := range p {
+		if ins.Op == OpHalt {
+			haltSum = haltSum.Add(bitVar(n, h.q[h.times-1][i]))
+			halts++
+		}
+	}
+	if halts == 0 {
+		return h.pen.Add(bitConst(n, 1))
+	}
+	diff := haltSum.Add(bitConst(n, -1))
+	return h.pen.Add(diff.Mul(diff))
+}
+
+func regBits(h box, t, reg int) []int {
 	if reg == 0 {
 		return h.a[t]
 	}
@@ -554,7 +596,7 @@ func decReg(n int, gate BitPoly, cur, next []int) BitPoly {
 	return pen
 }
 
-func (h halting) assignment(frames []Frame) []int {
+func (h box) assignment(frames []Frame) []int {
 	bits := make([]int, h.pen.n)
 	for t, f := range frames {
 		bits[h.q[t][f.PC]] = 1
@@ -570,7 +612,7 @@ func (h halting) assignment(frames []Frame) []int {
 	return bits
 }
 
-func (h halting) framesOf(bits []int) ([]Frame, error) {
+func (h box) framesOf(bits []int) ([]Frame, error) {
 	frames := make([]Frame, h.times)
 	for t := 0; t < h.times; t++ {
 		pc := -1
@@ -599,6 +641,52 @@ func (h halting) framesOf(bits []int) ([]Frame, error) {
 	return frames, nil
 }
 
+// repeatPair returns the earliest repeated non-halting configuration.
+// The machine is deterministic, so that pair repeats forever.
+func repeatPair(p Program, frames []Frame) (t0, t1 int, ok bool) {
+	seen := make(map[Frame]int, len(frames))
+	for t, f := range frames {
+		prev, exists := seen[f]
+		if !exists {
+			seen[f] = t
+			continue
+		}
+		if f.PC < 0 || f.PC >= len(p) || p[f.PC].Op == OpHalt {
+			continue
+		}
+		return prev, t, true
+	}
+	return 0, 0, false
+}
+
+// traceVerdict is the loop test used when the MRDP box has no halting
+// solution. The program is run for `times` frames. A repeated
+// configuration is a loop. A halt, or a run of distinct configurations,
+// stays unknown: halt is reported only by the MRDP polynomial.
+func (p Program) traceVerdict(times int) (Verdict, []Frame, error) {
+	frames, halted := p.Run(0, 0, times-1)
+	if !halted {
+		if _, _, ok := repeatPair(p, frames); ok {
+			return VerdictLoop, frames, nil
+		}
+	}
+	return VerdictUnknown, frames, nil
+}
+
+func bitSystem(names []string, pen BitPoly, solBits []int, equation string) (System, Solution) {
+	b := &builder{}
+	vars := make([]Var, pen.n)
+	for i, name := range names {
+		vars[i] = b.fresh(name, solBits[i])
+	}
+	for i, v := range vars {
+		bp := variable(v)
+		b.eq(names[i]+" is a bit", mul(bp, sub(bp, con(1))))
+	}
+	b.eq(equation, pen.asPoly(vars))
+	return b.system()
+}
+
 // BoundedSystem is the Diophantine form of compileHalting. Each bit is an
 // unknown constrained by v(v−1) = 0, and the step penalty is one equation.
 // The returned solution is the halting window when one fits, and the zero
@@ -615,49 +703,44 @@ func (p Program) BoundedSystem(times, width int) (System, Solution, error) {
 	} else {
 		solBits = make([]int, h.pen.n)
 	}
-	b := &builder{}
-	vars := make([]Var, h.pen.n)
-	for i, name := range h.names {
-		vars[i] = b.fresh(name, solBits[i])
-	}
-	for i, v := range vars {
-		bp := variable(v)
-		b.eq(h.names[i]+" is a bit", mul(bp, sub(bp, con(1))))
-	}
-	b.eq("halting run", h.pen.asPoly(vars))
-	sys, sol := b.system()
+	sys, sol := bitSystem(h.names, h.pen, solBits, "halting run")
 	return sys, sol, nil
 }
 
-// SolveIsing searches the Ising glass of the bounded halting polynomial.
-// A ground energy of 0 is a halting run inside the box. A positive ground
-// energy means the box contains no halting run; it does not decide the
-// machine, because a longer run would be a larger glass.
-func (p Program) SolveIsing(times, width int) ([]Frame, int64, error) {
+// SolveIsing is the bounded oracle.
+//
+// The glass searches the MRDP halting polynomial. A zero is halt, and
+// the frames are that halting run. Any other ground energy is unknown
+// to MRDP. The program is then traced for `times` frames: a repeated
+// configuration is a loop, and anything else stays unknown.
+func (p Program) SolveIsing(times, width int) (Verdict, []Frame, error) {
 	h, err := p.compileHalting(times, width)
 	if err != nil {
-		return nil, 0, err
+		return VerdictUnknown, nil, err
 	}
 	if h.pen.n > maxExactSpins {
-		return nil, 0, fmt.Errorf("%d logical spins exceeds the exact search bound of %d", h.pen.n, maxExactSpins)
+		return VerdictUnknown, nil, fmt.Errorf("%d logical spins exceeds the exact search bound of %d", h.pen.n, maxExactSpins)
 	}
 	g, err := h.pen.Glass()
 	if err != nil {
-		return nil, 0, err
+		return VerdictUnknown, nil, err
 	}
 	bits, energy, err := g.Solve(maxExactSpins)
 	if err != nil {
-		return nil, 0, err
+		return VerdictUnknown, nil, err
+	}
+	if energy < 0 {
+		return VerdictUnknown, nil, fmt.Errorf("halting energy %d is negative", energy)
+	}
+	if got := h.pen.EvalBits(bits); got != energy {
+		return VerdictUnknown, nil, fmt.Errorf("glass energy %d but halting polynomial evaluates to %d", energy, got)
 	}
 	if energy != 0 {
-		return nil, energy, fmt.Errorf("no halting run in the box: ground energy %d", energy)
-	}
-	if got := h.pen.EvalBits(bits); got != 0 {
-		return nil, energy, fmt.Errorf("glass energy 0 but penalty evaluates to %d", got)
+		return p.traceVerdict(times)
 	}
 	frames, err := h.framesOf(bits)
 	if err != nil {
-		return nil, energy, err
+		return VerdictUnknown, nil, err
 	}
-	return frames, energy, nil
+	return VerdictHalt, frames, nil
 }
