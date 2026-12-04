@@ -1,0 +1,29 @@
+# Binary from `go build`
+/bb
+
+# Test binary, built with `go test -c`
+*.test
+
+# Coverage and profiles
+*.out
+*.prof
+coverage.*
+
+# Go workspace
+go.work
+go.work.sum
+
+# cgo
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.a
+
+# Editor and OS files
+.DS_Store
+*~
+*.swp
+.idea/
+.vscode/
