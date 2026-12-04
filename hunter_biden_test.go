@@ -38,3 +38,34 @@ func TestHunterBidenOracle(t *testing.T) {
 		t.Fatal("Ising box accepted a machine past the spin bound")
 	}
 }
+
+func TestHunterBidenConsistency(t *testing.T) {
+	m, err := loadStoryModel("testdata/hunter_biden_consistency.m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.question != "consistent" || len(m.milestones) != 3 {
+		t.Fatalf("question %s milestones %v", m.question, m.milestones)
+	}
+	verdict, frames, err := bruteOracle(m.program, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict != VerdictHalt {
+		t.Fatalf("verdict %s", verdict)
+	}
+	last := frames[len(frames)-1]
+	if last.PC != 3 || last.A != 1 || last.B != 0 || m.program[last.PC].Op != OpHalt {
+		t.Fatalf("halt frame %+v", last)
+	}
+	if m.program[2].Op != OpDec || m.program[2].Pos != 2 || m.program[2].Zero != 2 {
+		t.Fatal("contradiction branch is not a loop")
+	}
+	glass, got, err := m.program.SolveIsing(len(frames), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if glass != VerdictHalt || !sameFrames(got, frames) {
+		t.Fatalf("glass %s frames %v, brute %v", glass, got, frames)
+	}
+}

@@ -38,6 +38,8 @@ A loop is a legal run from blank registers in which a non-halting configuration 
 
 `testdata/hunter_biden.m` is one Minsky program: an audit that records five public milestones of the Hunter Biden laptop news story and never reaches its halt instruction. `bruteOracle` classifies that program as a loop. The verdict is about the program.
 
+`testdata/hunter_biden_consistency.m` checks one constraint on that story: an email is not both cryptographically authenticated and a forgery. The recorded assignment sets authentication and leaves forgery unset, because the 19 October 2020 letter says its signers have no evidence. The program halts on that assignment. The branch where both bits are set loops.
+
 ## License
 
 BSD 3-clause. See [LICENSE](LICENSE).
