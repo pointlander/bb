@@ -36,6 +36,8 @@ A machine with no certificate inside the step bound is undecided. That is a prop
 
 A loop is a legal run from blank registers in which a non-halting configuration occurs twice. The step relation then repeats that interval forever. Unknown means this box has neither certificate. An increment that never repeats is unknown in every finite box. Exact search stops at 20 logical spins. Past that bound the search returns an error rather than a verdict.
 
+`Glass.DiQA(steps, tau)` is a second solver for the same Ising Hamiltonian. It runs discretized quantum annealing with the linear schedule A(s)=1-s, B(s)=s and second-order Trotter angles. It returns the penalty of the most likely basis state, which is an upper bound on the ground penalty. The statevector stops at 16 spins.
+
 `testdata/hunter_biden.m` is one Minsky program: an audit that records five public milestones of the Hunter Biden laptop news story and never reaches its halt instruction. `bruteOracle` classifies that program as a loop. The verdict is about the program.
 
 `testdata/hunter_biden_consistency.m` checks one constraint on that story: an email is not both cryptographically authenticated and a forgery. The recorded assignment sets authentication and leaves forgery unset, because the 19 October 2020 letter says its signers have no evidence. The program halts on that assignment. The branch where both bits are set loops.
