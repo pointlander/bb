@@ -42,6 +42,8 @@ A loop is a legal run from blank registers in which a non-halting configuration 
 
 `testdata/hunter_biden_consistency.m` checks one constraint on that story: an email is not both cryptographically authenticated and a forgery. The recorded assignment sets authentication and leaves forgery unset, because the 19 October 2020 letter says its signers have no evidence. The program halts on that assignment. The branch where both bits are set loops.
 
+`testdata/hunter_biden_consistency.lambda` is a simply-typed lambda proof of that constraint. A term is a proof of its type. The March 2022 authentication report is an assumption of type Auth. The 19 October 2020 letter is two assumptions, earmarks and no evidence, and this encoding does not turn those into the forged bit. The proof inhabits `Auth * ((Auth * Forged) -> False)`. A term of type `Auth * Forged` is rejected. The check is about this proof.
+
 ## License
 
 BSD 3-clause. See [LICENSE](LICENSE).

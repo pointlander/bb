@@ -1,0 +1,38 @@
+# Consistency proof for one reading of the Hunter Biden laptop news story.
+#
+# This file is a simply-typed lambda term. The term is a proof of its
+# type. The checker accepts the term when that type matches. The verdict
+# is about this proof, not about any person.
+#
+# Atoms:
+#   Auth        some published emails were reported in March 2022 to pass
+#               cryptographic authentication
+#   Forged      those emails are not authentic messages
+#   Earmarks    the 19 October 2020 letter says the story has the earmarks
+#               of a Russian information operation
+#   NoEvidence  that letter says its signers have no evidence
+#
+# earmarks_not_forged is the encoding choice shared with
+# hunter_biden_consistency.m: earmarks and a lack of evidence are not
+# entered as the forged bit.
+#
+# The theorem says the recorded reading supplies Auth, and Auth together
+# with Forged is empty.
+
+atom Auth
+atom Forged
+atom Earmarks
+atom NoEvidence
+
+assume partial_email_auth_2022_03 : Auth
+assume letter_earmarks_2020_10_19 : Earmarks
+assume letter_no_evidence_2020_10_19 : NoEvidence
+assume earmarks_not_forged : Earmarks -> NoEvidence -> Forged -> False
+
+theorem consistent : Auth * ((Auth * Forged) -> False) =
+  pair(partial_email_auth_2022_03,
+    \both : Auth * Forged.
+      earmarks_not_forged
+        letter_earmarks_2020_10_19
+        letter_no_evidence_2020_10_19
+        (snd both));
