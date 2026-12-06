@@ -50,7 +50,7 @@ func TestChampionTrace(t *testing.T) {
 				t.Fatalf("step %d: cell %d is blank, want 1", step, c)
 			}
 		}
-		if q == 2 {
+		if q == m.N {
 			break
 		}
 		sym := tape[h]
@@ -68,7 +68,7 @@ func TestChampionTrace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if q != 2 {
+	if q != m.N {
 		t.Fatal("champion did not halt")
 	}
 	w := Solve(m, 16)
@@ -252,7 +252,7 @@ func tapeRun(m Machine, limit int) (steps, ones int, halted bool) {
 			h--
 		}
 		q = tr.Next
-		if q == 2 {
+		if q == m.N {
 			for _, v := range tape {
 				ones += v
 			}
@@ -263,7 +263,7 @@ func tapeRun(m Machine, limit int) (steps, ones int, halted bool) {
 }
 
 func TestTapeAgreesOnHalting(t *testing.T) {
-	_, err := EachMachine(func(m Machine) error {
+	_, err := EachMachine(2, func(m Machine) error {
 		w := Solve(m, 48)
 		// Run well past the longest certificate (step 8) so a mistaken
 		// non-halting certificate still has to survive a long blank-tape run.
@@ -289,7 +289,7 @@ func TestTapeAgreesOnHalting(t *testing.T) {
 }
 
 func TestBB2(t *testing.T) {
-	proof, err := Prove(48)
+	proof, err := Prove(2, 48)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,6 +308,58 @@ func TestBB2(t *testing.T) {
 	if proof.Halt+proof.Cycler+proof.Right+proof.Left+proof.NoHalt != proof.Machines {
 		t.Fatalf("census does not add up: %+v", proof)
 	}
+}
+
+func TestBB3(t *testing.T) {
+	proof, err := Prove(3, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if proof.Machines != 16777216 {
+		t.Fatalf("machines = %d, want 16777216", proof.Machines)
+	}
+	if proof.BB != 21 || proof.Sigma != 6 {
+		t.Fatalf("BB(3)=%d Σ(3)=%d, want 21 and 6", proof.BB, proof.Sigma)
+	}
+	if proof.Halt != 7571840 || proof.Cycler != 309424 || proof.Right != 2952952 || proof.Left != 2952952 ||
+		proof.NoHalt != 2985984 || proof.Closed != 4016 || proof.Bounce != 48 || proof.MaxCert != 29 {
+		t.Fatalf("census %+v", proof)
+	}
+	if len(proof.StepChamps) != 16 || len(proof.SigmaChamps) != 40 {
+		t.Fatalf("step champions %d, ones champions %d", len(proof.StepChamps), len(proof.SigmaChamps))
+	}
+	const step = "1RB1RZ_1LB0RC_1LC1LA"
+	if !contains(proof.StepChamps, step) {
+		t.Fatalf("step champions omit %s (%d champions)", step, len(proof.StepChamps))
+	}
+	ones := []string{
+		"1RB1RZ_0RC1RB_1LC1LA",
+		"1RB1RC_1LC1RZ_1RA0LB",
+		"1RB1LC_1LA1RB_1LB1RZ",
+		"1RB1RA_1LC1RZ_1RA1LB",
+		"1RB1LC_1RC1RZ_1LA0LB",
+	}
+	for _, s := range ones {
+		if !contains(proof.SigmaChamps, s) {
+			t.Fatalf("ones champions omit %s (%d champions)", s, len(proof.SigmaChamps))
+		}
+	}
+	sum := proof.Halt + proof.Cycler + proof.Right + proof.Left + proof.NoHalt + proof.Closed + proof.Bounce
+	if sum != proof.Machines {
+		t.Fatalf("census %d + %d + %d + %d + %d + %d + %d = %d, machines %d",
+			proof.Halt, proof.Cycler, proof.Right, proof.Left, proof.NoHalt, proof.Closed, proof.Bounce, sum, proof.Machines)
+	}
+	champ := MustParse(step)
+	w := Solve(champ, 64)
+	if w.Kind != KindHalt || w.Steps() != proof.BB || w.Ones != 5 {
+		t.Fatalf("step champion decided as %s in %d steps with %d ones", w.Kind, w.Steps(), w.Ones)
+	}
+	if _, _, err := w.Check(); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(proof)
+	t.Logf("closed=%d bounce=%d step champions=%d ones champions=%d",
+		proof.Closed, proof.Bounce, len(proof.StepChamps), len(proof.SigmaChamps))
 }
 
 func contains(list []string, s string) bool {

@@ -17,6 +17,10 @@ type Var int
 
 // A Poly is a polynomial with integer coefficients. Monomials are
 // stored expanded: vars lists each factor, so q^2 is [q, q].
+//
+// add, sub, and mul do not combine like terms. Eval is unchanged by
+// that, so a streamed check never normalizes. An equation kept for
+// printing is normalized once, which merges like terms and orders them.
 type Poly []mono
 
 type mono struct {
@@ -39,7 +43,7 @@ func add(a, b Poly) Poly {
 	out := make(Poly, 0, len(a)+len(b))
 	out = append(out, a...)
 	out = append(out, b...)
-	return norm(out)
+	return out
 }
 
 func sub(a, b Poly) Poly {
@@ -48,7 +52,7 @@ func sub(a, b Poly) Poly {
 	for _, m := range b {
 		out = append(out, mono{c: -m.c, vars: m.vars})
 	}
-	return norm(out)
+	return out
 }
 
 func mul(a, b Poly) Poly {
@@ -65,7 +69,7 @@ func mul(a, b Poly) Poly {
 			out = append(out, mono{c: x.c * y.c, vars: vars})
 		}
 	}
-	return norm(out)
+	return out
 }
 
 func norm(p Poly) Poly {
@@ -280,7 +284,7 @@ func (b *builder) fresh(name string, value int) Var {
 
 func (b *builder) eq(desc string, p Poly) {
 	if !b.stream {
-		b.eqs = append(b.eqs, Eq{Desc: desc, P: p})
+		b.eqs = append(b.eqs, Eq{Desc: desc, P: norm(p)})
 		return
 	}
 	b.checked++

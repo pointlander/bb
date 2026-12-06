@@ -24,6 +24,13 @@ const (
 	// KindNoHalt: every transition is defined and none of them enters
 	// the halt state, so no run can halt.
 	KindNoHalt
+	// KindClosed: a finite closed set of local windows contains the
+	// blank tape, is closed under the transition, and never halts.
+	KindClosed
+	// KindBounce: the blank tape reaches a single block of ones with
+	// the head on the adjacent blank, and every later phase returns
+	// to that shape with a strictly longer block.
+	KindBounce
 	// KindUndecided: no certificate appeared inside the step bound.
 	KindUndecided
 	// KindUndefined: a partial machine reached a "---" transition.
@@ -44,6 +51,10 @@ func (k Kind) String() string {
 		return "translated-left"
 	case KindNoHalt:
 		return "no-halt-transition"
+	case KindClosed:
+		return "closed"
+	case KindBounce:
+		return "bounce"
 	case KindUndecided:
 		return "undecided"
 	case KindUndefined:
@@ -63,13 +74,16 @@ func (k Kind) String() string {
 // the beginning of step t, except that the last snap of a halting
 // witness is the configuration after the halting transition.
 type Witness struct {
-	M     Machine
-	Kind  Kind
-	Snaps []Snap
-	T0    int
-	T1    int
-	Lrad  int
-	Ones  int
+	M      Machine
+	Kind   Kind
+	Snaps  []Snap
+	T0     int
+	T1     int
+	Lrad   int
+	Ones   int
+	Closed *Closed
+	Blocks *blockSet
+	Bounce *bounceSet
 }
 
 // Steps is the number of transitions in a halting witness.
@@ -110,7 +124,7 @@ func Solve(m Machine, limit int) Witness {
 			return Witness{M: m, Kind: KindUndecided, Snaps: snaps}
 		}
 		snaps = append(snaps, next)
-		if next.Q == 2 {
+		if next.Q == m.N {
 			return Witness{M: m, Kind: KindHalt, Snaps: snaps, Ones: next.Ones()}
 		}
 		key := [4]int{next.Q, next.H, next.L, next.R}
@@ -132,6 +146,15 @@ func Solve(m Machine, limit int) Witness {
 			minH = next.H
 			leftRec = append(leftRec, t+1)
 		}
+	}
+	if w, ok := solveClosed(m); ok {
+		return w
+	}
+	if bs, ok := solveBlock(m); ok {
+		return Witness{M: m, Kind: KindClosed, Blocks: &bs}
+	}
+	if bw, snapsB, ok := solveBounce(m); ok {
+		return Witness{M: m, Kind: KindBounce, Snaps: snapsB, Bounce: &bw}
 	}
 	return Witness{M: m, Kind: KindUndecided, Snaps: snaps}
 }
@@ -233,7 +256,7 @@ func replayRight(m Machine, snaps []Snap, t0, t1, lrad int) bool {
 		}
 	}
 	for t := t0; t <= t1; t++ {
-		if snaps[t].Q > 1 || snaps[t].H < snaps[t0].H-lrad || snaps[t].H > snaps[t1].H {
+		if snaps[t].Q >= m.N || snaps[t].H < snaps[t0].H-lrad || snaps[t].H > snaps[t1].H {
 			return false
 		}
 	}
@@ -244,7 +267,7 @@ func replayRight(m Machine, snaps []Snap, t0, t1, lrad int) bool {
 			return false
 		}
 		ns, err := m.Step(s)
-		if err != nil || ns.Q == 2 {
+		if err != nil || ns.Q == m.N {
 			return false
 		}
 		s = ns
@@ -270,7 +293,7 @@ func replayLeft(m Machine, snaps []Snap, t0, t1, lrad int) bool {
 		}
 	}
 	for t := t0; t <= t1; t++ {
-		if snaps[t].Q > 1 || snaps[t].H > snaps[t0].H+lrad || snaps[t].H < snaps[t1].H {
+		if snaps[t].Q >= m.N || snaps[t].H > snaps[t0].H+lrad || snaps[t].H < snaps[t1].H {
 			return false
 		}
 	}
@@ -281,7 +304,7 @@ func replayLeft(m Machine, snaps []Snap, t0, t1, lrad int) bool {
 			return false
 		}
 		ns, err := m.Step(s)
-		if err != nil || ns.Q == 2 {
+		if err != nil || ns.Q == m.N {
 			return false
 		}
 		s = ns
@@ -304,10 +327,10 @@ func lowBits(x, n int) int {
 // none of them enters the halt state. Such a machine has no halting
 // computation at all.
 func noHaltTransition(m Machine) bool {
-	for st := 0; st < 2; st++ {
+	for st := 0; st < m.N; st++ {
 		for sym := 0; sym < 2; sym++ {
 			tr := m.T[st][sym]
-			if !tr.Defined || tr.Next == 2 {
+			if !tr.Defined || tr.Next == m.N {
 				return false
 			}
 		}
@@ -340,6 +363,20 @@ func (w Witness) build(stream bool) *builder {
 	if w.Kind == KindNoHalt {
 		return noHaltBuilder(w.M, stream)
 	}
+	if w.Kind == KindClosed {
+		b := &builder{stream: stream}
+		if w.Blocks != nil {
+			emitBlock(b, w)
+		} else {
+			emitClosed(b, w)
+		}
+		return b
+	}
+	if w.Kind == KindBounce {
+		b := &builder{stream: stream}
+		emitBounce(b, w)
+		return b
+	}
 	b := &builder{stream: stream}
 	T := len(w.Snaps) - 1
 	margin := T
@@ -368,27 +405,25 @@ func (w Witness) build(stream bool) *builder {
 
 	switch w.Kind {
 	case KindHalt:
-		// Running states are {0,1}; the last configuration is halt.
+		// Running states are {0, ..., N-1}; the last configuration is halt.
 		for t := 0; t < T; t++ {
-			qt := variable(q[t])
-			b.eq(fmt.Sprintf("not halted before step %d", t+1), mul(qt, sub(qt, con(1))))
+			b.eq(fmt.Sprintf("not halted before step %d", t+1), inStates(q[t], w.M.N-1))
 		}
-		b.eq("halt state", sub(variable(q[T]), con(2)))
+		b.eq("halt state", sub(variable(q[T]), con(w.M.N)))
 		emitOnes(b, w.Snaps[T], l[T], r[T], T, w.Ones)
 	case KindCycler:
 		for t := 0; t <= T; t++ {
-			qt := variable(q[t])
-			b.eq(fmt.Sprintf("still running at %d", t), mul(qt, sub(qt, con(1))))
+			b.eq(fmt.Sprintf("still running at %d", t), inStates(q[t], w.M.N-1))
 		}
 		b.eq("cycler state", sub(variable(q[w.T0]), variable(q[w.T1])))
 		b.eq("cycler head", sub(variable(h[w.T0]), variable(h[w.T1])))
 		b.eq("cycler left tape", sub(variable(l[w.T0]), variable(l[w.T1])))
 		b.eq("cycler right tape", sub(variable(r[w.T0]), variable(r[w.T1])))
 	case KindRight:
-		emitRunning(b, q, T)
+		emitRunning(b, q, w.M.N, T)
 		emitRightCert(b, w, q, h, l, r)
 	case KindLeft:
-		emitRunning(b, q, T)
+		emitRunning(b, q, w.M.N, T)
 		emitLeftCert(b, w, q, h, l, r)
 	default:
 		panic(fmt.Sprintf("no Diophantine system for kind %s", w.Kind))
@@ -396,11 +431,20 @@ func (w Witness) build(stream bool) *builder {
 	return b
 }
 
-func emitRunning(b *builder, q []Var, T int) {
+func emitRunning(b *builder, q []Var, states, T int) {
 	for t := 0; t <= T; t++ {
-		qt := variable(q[t])
-		b.eq(fmt.Sprintf("still running at %d", t), mul(qt, sub(qt, con(1))))
+		b.eq(fmt.Sprintf("still running at %d", t), inStates(q[t], states-1))
 	}
+}
+
+// inStates is ∏_{k=0}^{max} (q-k). It is zero exactly on {0, ..., max}.
+func inStates(q Var, max int) Poly {
+	p := con(1)
+	qp := variable(q)
+	for k := 0; k <= max; k++ {
+		p = mul(p, sub(qp, con(k)))
+	}
+	return p
 }
 
 // emitStep writes the polynomial block for one transition.
@@ -442,14 +486,14 @@ func emitStep(b *builder, m Machine, t int, s Snap, q, l, r, h, q2, l2, r2, h2 V
 	b.eq(fmt.Sprintf("left bit %d", t), mul(bP, sub(bP, con(1))))
 	b.eq(fmt.Sprintf("direction bit %d", t), mul(dP, sub(dP, con(1))))
 	b.eq(fmt.Sprintf("write bit %d", t), mul(wP, sub(wP, con(1))))
-	b.eq(fmt.Sprintf("next state %d in {0,1,2}", t), mul(mul(nP, sub(nP, con(1))), sub(nP, con(2))))
+	b.eq(fmt.Sprintf("next state %d in {0,...,%d}", t, m.N), inStates(nv, m.N))
 	b.eq(fmt.Sprintf("split right tape %d", t), sub(variable(r), add(mul(con(2), variable(uv)), sP)))
 	b.eq(fmt.Sprintf("split left tape %d", t), sub(variable(l), add(mul(con(2), variable(vv)), bP)))
 
-	wPoly, dPoly, nPoly := transitionPolys(m, q, sv)
-	b.eq(fmt.Sprintf("write from table %d", t), sub(wP, wPoly))
-	b.eq(fmt.Sprintf("direction from table %d", t), sub(dP, dPoly))
-	b.eq(fmt.Sprintf("next from table %d", t), sub(nP, nPoly))
+	scale, wPoly, dPoly, nPoly := transitionPolys(m, q, sv)
+	b.eq(fmt.Sprintf("write from table %d", t), sub(mul(con(scale), wP), wPoly))
+	b.eq(fmt.Sprintf("direction from table %d", t), sub(mul(con(scale), dP), dPoly))
+	b.eq(fmt.Sprintf("next from table %d", t), sub(mul(con(scale), nP), nPoly))
 
 	// L' = d (2 L + w) + (1-d) v
 	twoLplusW := add(mul(con(2), variable(l)), wP)
@@ -468,18 +512,30 @@ func emitStep(b *builder, m Machine, t int, s Snap, q, l, r, h, q2, l2, r2, h2 V
 }
 
 // transitionPolys interpolates the transition table at state q and
-// symbol s. Both are 0 or 1 on any step that is actually taken.
-func transitionPolys(m Machine, q, s Var) (write, dir, next Poly) {
+// symbol s. On a step that is actually taken, q is in {0, ..., N-1}
+// and s is in {0,1}. The returned polynomials are the Lagrange
+// interpolants multiplied by scale, so scale*table = polynomial there.
+// For two states the denominators are ±1 and scale is 1, which is the
+// bilinear selector (1-q), q.
+func transitionPolys(m Machine, q, s Var) (scale int, write, dir, next Poly) {
 	qP := variable(q)
 	sP := variable(s)
-	oneMinusQ := sub(con(1), qP)
 	oneMinusS := sub(con(1), sP)
-	// selectors for (state, symbol) = (0,0), (0,1), (1,0), (1,1)
-	sel := [2][2]Poly{
-		{mul(oneMinusQ, oneMinusS), mul(oneMinusQ, sP)},
-		{mul(qP, oneMinusS), mul(qP, sP)},
+	scale = lagrangeScale(m.N)
+	basis := make([]Poly, m.N)
+	for i := 0; i < m.N; i++ {
+		den := 1
+		prod := con(1)
+		for j := 0; j < m.N; j++ {
+			if i == j {
+				continue
+			}
+			den *= i - j
+			prod = mul(prod, sub(qP, con(j)))
+		}
+		basis[i] = mul(con(scale/den), prod)
 	}
-	for st := 0; st < 2; st++ {
+	for st := 0; st < m.N; st++ {
 		for sym := 0; sym < 2; sym++ {
 			tr := m.T[st][sym]
 			// An unused partial transition is never selected on the
@@ -489,26 +545,70 @@ func transitionPolys(m Machine, q, s Var) (write, dir, next Poly) {
 			if tr.Defined {
 				w, d, n = tr.Write, tr.Dir, tr.Next
 			}
-			write = add(write, mul(con(w), sel[st][sym]))
-			dir = add(dir, mul(con(d), sel[st][sym]))
-			next = add(next, mul(con(n), sel[st][sym]))
+			sel := basis[st]
+			if sym == 0 {
+				sel = mul(sel, oneMinusS)
+			} else {
+				sel = mul(sel, sP)
+			}
+			write = add(write, mul(con(w), sel))
+			dir = add(dir, mul(con(d), sel))
+			next = add(next, mul(con(n), sel))
 		}
 	}
-	return write, dir, next
+	return scale, write, dir, next
 }
 
-// noHaltBuilder builds the system for a machine whose four transitions
-// all stay in {A, B}. A halting step would need a transition into state
-// 2, and each equation n(n-1) = 0 rules that out.
+// lagrangeScale is the least common multiple of the absolute Lagrange
+// denominators for states 0, ..., n-1. It clears every division.
+func lagrangeScale(n int) int {
+	scale := 1
+	for i := 0; i < n; i++ {
+		den := 1
+		for j := 0; j < n; j++ {
+			if i != j {
+				den *= i - j
+			}
+		}
+		if den < 0 {
+			den = -den
+		}
+		scale = lcm(scale, den)
+	}
+	return scale
+}
+
+func lcm(a, b int) int {
+	if a == 0 || b == 0 {
+		return 0
+	}
+	return a / gcd(a, b) * b
+}
+
+func gcd(a, b int) int {
+	if a < 0 {
+		a = -a
+	}
+	if b < 0 {
+		b = -b
+	}
+	for b != 0 {
+		a, b = b, a%b
+	}
+	return a
+}
+
+// noHaltBuilder builds the system for a machine whose transitions all
+// stay in the running states. A halting step would need a transition
+// into state N, and each equation ∏_{k=0}^{N-1} (n-k) = 0 rules that out.
 func noHaltBuilder(m Machine, stream bool) *builder {
 	b := &builder{stream: stream}
-	for st := 0; st < 2; st++ {
+	for st := 0; st < m.N; st++ {
 		for sym := 0; sym < 2; sym++ {
 			tr := m.T[st][sym]
 			nv := b.fresh(fmt.Sprintf("n_%d%d", st, sym), tr.Next)
-			nP := variable(nv)
-			b.eq(fmt.Sprintf("transition %d%d next state", st, sym), sub(nP, con(tr.Next)))
-			b.eq(fmt.Sprintf("transition %d%d does not halt", st, sym), mul(nP, sub(nP, con(1))))
+			b.eq(fmt.Sprintf("transition %d%d next state", st, sym), sub(variable(nv), con(tr.Next)))
+			b.eq(fmt.Sprintf("transition %d%d does not halt", st, sym), inStates(nv, m.N-1))
 		}
 	}
 	return b

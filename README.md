@@ -1,6 +1,6 @@
 # bb
 
-`bb` decides BB(2) by turning every 2-state 2-symbol Turing machine into a Diophantine system and checking a concrete natural-number witness.
+`bb` decides BB(2) and BB(3) by turning every 2-symbol Turing machine into a Diophantine system and checking a concrete natural-number witness.
 
 The module is `github.com/pointlander/bb`. It builds with the Go version in `go.mod`.
 
@@ -23,6 +23,22 @@ Each equation is evaluated as it is built and then discarded. The trace for a ce
 With step bound 64 the census is BB(2) = 6 and Σ(2) = 4. One step champion is `1RB1LB_1LA1RZ`: it halts in 6 steps and leaves 4 ones. `main` prints the census and that machine's system. Every equation evaluates to 0 at the printed solution.
 
 A machine with no certificate inside the step bound is undecided. That is a property of the bound. It is not a proof that the machine runs forever.
+
+## BB(3)
+
+`Prove(3, 64)` visits all 16^6 = 16777216 machines. Halt, cycler, translated cycler, and no-halt-transition certificates are the same ones used for BB(2). With step bound 64 the census is BB(3) = 21 and Σ(3) = 6.
+
+One step champion is `1RB1RZ_1LB0RC_1LC1LA`. It halts in 21 steps and leaves 5 ones. Five standard ones champions leave 6 ones:
+
+- `1RB1RZ_0RC1RB_1LC1LA`
+- `1RB1RC_1LC1RZ_1RA0LB`
+- `1RB1LC_1LA1RB_1LB1RZ`
+- `1RB1RA_1LC1RZ_1RA1LB`
+- `1RB1LC_1RC1RZ_1LA0LB`
+
+A machine still running at step 64 is decided by a closed position set or by a bouncer schema. A closed position set is an n-gram window or a block window. It contains the blank tape and is closed under the transition, so the head never reaches a halt or an undefined instruction. A bouncer reaches one block of ones with the head on the adjacent blank, and every later phase returns to that shape with a longer block. The census has 4016 closed position sets and 48 bouncers.
+
+The finite step bound, the closed position sets, and the bouncer schema decide every 3-state 2-symbol machine in this census. This is not a general halting algorithm. A machine with no certificate inside the step bound is undecided. That is a property of the bound. It is not a proof that the machine runs forever.
 
 ## Register machines
 

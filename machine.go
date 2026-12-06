@@ -10,9 +10,9 @@ import (
 )
 
 // A Trans is one quintuple transition of a 2-symbol Turing machine.
-// Dir is 0 for left and 1 for right. Next is 0 for A, 1 for B, and 2
-// for halt. Defined is false for a transition the blank-tape run never
-// uses (written "---" in the standard text format).
+// Dir is 0 for left and 1 for right. Next is a running state 0, 1, …
+// or the halt state. Defined is false for a transition the blank-tape
+// run never uses (written "---" in the standard text format).
 type Trans struct {
 	Write   int
 	Dir     int
@@ -20,16 +20,18 @@ type Trans struct {
 	Defined bool
 }
 
-// A Machine is a 2-state, 2-symbol Turing machine. State 0 is A and
-// state 1 is B. The halt state is not one of the two states.
+// A Machine is an N-state, 2-symbol Turing machine. Running states are
+// 0 .. N-1, written A, B, C, … in the standard text. The halt state is
+// N, written Z. It is not one of the running states.
 type Machine struct {
-	T [2][2]Trans
+	N int
+	T [][2]Trans
 }
 
 // String renders m in the bbchallenge text format.
 func (m Machine) String() string {
 	var b strings.Builder
-	for st := 0; st < 2; st++ {
+	for st := 0; st < m.N; st++ {
 		if st > 0 {
 			b.WriteByte('_')
 		}
@@ -45,28 +47,28 @@ func (m Machine) String() string {
 			} else {
 				b.WriteByte('R')
 			}
-			switch tr.Next {
-			case 0:
-				b.WriteByte('A')
-			case 1:
-				b.WriteByte('B')
-			default:
-				b.WriteByte('Z')
-			}
+			b.WriteByte(stateLetter(tr.Next, m.N))
 		}
 	}
 	return b.String()
 }
 
-// Parse reads a bbchallenge transition string such as "1RB1LB_1LA1RZ".
+func stateLetter(next, states int) byte {
+	if next == states {
+		return 'Z'
+	}
+	return byte('A' + next)
+}
+
+// Parse reads a bbchallenge transition string. "1RB1LB_1LA1RZ" is the
+// 2-state shift champion. "1RB1RZ_1LB0RC_1LC1LA" is the 3-state one.
 func Parse(s string) (Machine, error) {
 	parts := strings.Split(s, "_")
-	if len(parts) != 2 {
-		return Machine{}, fmt.Errorf("parse %q: want two states", s)
+	if len(parts) == 0 || parts[0] == "" {
+		return Machine{}, fmt.Errorf("parse %q: want at least one state", s)
 	}
-	var m Machine
-	for st := 0; st < 2; st++ {
-		p := parts[st]
+	m := Machine{N: len(parts), T: make([][2]Trans, len(parts))}
+	for st, p := range parts {
 		if len(p) != 6 {
 			return Machine{}, fmt.Errorf("parse %q: state %d has length %d", s, st, len(p))
 		}
@@ -87,21 +89,24 @@ func Parse(s string) (Machine, error) {
 			default:
 				return Machine{}, fmt.Errorf("parse %q: bad direction %q", s, ch)
 			}
-			var next int
-			switch ch[2] {
-			case 'A':
-				next = 0
-			case 'B':
-				next = 1
-			case 'Z', 'H':
-				next = 2
-			default:
-				return Machine{}, fmt.Errorf("parse %q: bad state %q", s, ch)
+			next, err := parseState(ch[2], m.N)
+			if err != nil {
+				return Machine{}, fmt.Errorf("parse %q: %w", s, err)
 			}
 			m.T[st][sym] = Trans{Write: int(ch[0] - '0'), Dir: dir, Next: next, Defined: true}
 		}
 	}
 	return m, nil
+}
+
+func parseState(ch byte, states int) (int, error) {
+	if ch == 'Z' || ch == 'H' {
+		return states, nil
+	}
+	if ch >= 'A' && ch < 'A'+byte(states) {
+		return int(ch - 'A'), nil
+	}
+	return 0, fmt.Errorf("bad state %q", string(ch))
 }
 
 // MustParse parses s or panics. It is for known-good machine strings.
@@ -113,50 +118,73 @@ func MustParse(s string) Machine {
 	return m
 }
 
-// EachMachine visits every total 2-state 2-symbol machine.
-// Each of the four transitions has 2 writes, 2 directions, and 3 next
-// states (A, B, or halt), so there are 12^4 = 20736 machines. This is
-// Radó's set: a halting transition still writes and moves, and that
-// step counts.
-//
-// The machine passed to visit is not retained. A non-nil error from
-// visit stops the walk. The returned count includes the machine that
-// failed.
-func EachMachine(visit func(Machine) error) (int, error) {
-	const choices = 12
-	var n int
-	var err error
-	var cur [4]Trans
-	var rec func(int)
-	rec = func(i int) {
-		if err != nil {
-			return
-		}
-		if i == 4 {
-			var m Machine
-			m.T[0][0] = cur[0]
-			m.T[0][1] = cur[1]
-			m.T[1][0] = cur[2]
-			m.T[1][1] = cur[3]
-			n++
-			err = visit(m)
-			return
-		}
-		for next := 0; next <= 2; next++ {
-			for d := 0; d <= 1; d++ {
-				for w := 0; w <= 1; w++ {
-					cur[i] = Trans{Write: w, Dir: d, Next: next, Defined: true}
-					rec(i + 1)
-				}
-			}
-		}
+// machineCount is the number of total N-state 2-symbol machines.
+// Each of the 2N transitions has 2 writes, 2 directions, and N+1 next
+// states (the running states, or halt), so there are (4(N+1))^(2N)
+// machines. A halting transition still writes and moves, and that step
+// counts. N=2 is 12^4 = 20736. N=3 is 16^6 = 16777216.
+func machineCount(states int) (int, error) {
+	if states < 1 || states > 6 {
+		return 0, fmt.Errorf("%d states", states)
 	}
-	rec(0)
+	slots := states * 2
+	radix := 4 * (states + 1)
+	n := 1
+	for i := 0; i < slots; i++ {
+		if n > (int(^uint(0)>>1))/radix {
+			return 0, fmt.Errorf("%d states do not fit in an int", states)
+		}
+		n *= radix
+	}
+	return n, nil
+}
+
+// EachMachine visits every total `states`-state 2-symbol machine.
+// The machine passed to visit is not retained: its transition slice is
+// reused after visit returns. A non-nil error from visit stops the walk.
+// The returned count includes the machine that failed.
+func EachMachine(states int, visit func(Machine) error) (int, error) {
+	total, err := machineCount(states)
+	if err != nil {
+		return 0, err
+	}
+	n, err := eachMachineRange(states, 0, total, visit)
 	if err != nil {
 		return n, err
 	}
-	if n != choices*choices*choices*choices {
+	if n != total {
 		panic("enumeration size")
+	}
+	return n, nil
+}
+
+// eachMachineRange visits machines whose mixed-radix index lies in [lo, hi).
+func eachMachineRange(states, lo, hi int, visit func(Machine) error) (int, error) {
+	if lo < 0 || hi < lo {
+		return 0, fmt.Errorf("machine range %d:%d", lo, hi)
+	}
+	slots := states * 2
+	radix := 4 * (states + 1)
+	cur := make([]Trans, slots)
+	m := Machine{N: states, T: make([][2]Trans, states)}
+	var n int
+	for index := lo; index < hi; index++ {
+		x := index
+		for i := 0; i < slots; i++ {
+			c := x % radix
+			x /= radix
+			next := c / 4
+			rest := c % 4
+			cur[i] = Trans{Write: rest % 2, Dir: rest / 2, Next: next, Defined: true}
+		}
+		for s := 0; s < states; s++ {
+			m.T[s][0] = cur[s*2]
+			m.T[s][1] = cur[s*2+1]
+		}
+		n++
+		if err := visit(m); err != nil {
+			return n, err
+		}
 	}
 	return n, nil
 }
@@ -183,9 +211,9 @@ var ErrUndefined = fmt.Errorf("undefined transition")
 var ErrOverflow = fmt.Errorf("tape overflow")
 
 // Step applies one transition. The halting transition is applied; the
-// returned snap then has Q == 2 and must not be stepped again.
+// returned snap then has Q == N and must not be stepped again.
 func (m Machine) Step(s Snap) (Snap, error) {
-	if s.Q != 0 && s.Q != 1 {
+	if s.Q < 0 || s.Q >= m.N {
 		return Snap{}, fmt.Errorf("step from state %d", s.Q)
 	}
 	if s.L < 0 || s.R < 0 {
