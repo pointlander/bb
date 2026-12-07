@@ -1,3 +1,14 @@
+// Copyright 2026 The BB Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// The public machine is a reversible Turing machine. Its finite control is
+// a linear-feedback shift register over the tape alphabet. Each step reads
+// the symbol under the head, adds the register feedback, writes that symbol,
+// shifts the read symbol into the register, and moves right. The private key
+// holds the taps, the seed, and the alphabet permutation. Replaying that
+// register across the ciphertext subtracts the same feedback and returns the
+// input.
 package main
 
 import (
@@ -6,201 +17,353 @@ import (
 	"math/big"
 )
 
-// Symbol represents a tape alphabet character (0 to AlphabetSize-1)
+const lfsrLen = 4
+
+// Symbol is a tape letter in 0 .. AlphabetSize-1.
 type Symbol int
 
-// Transition defines a single deterministic, reversible Turing step:
-// Read symbol -> Write symbol, Move head (+1 or -1), Next state
+// Transition is one deterministic reversible step.
 type Transition struct {
 	Write Symbol
 	Move  int
 	Next  int
 }
 
-// ScrambledRTM represents the Public Key (M_pk)
+// ScrambledRTM is the public machine. State numbers are an arbitrary
+// labeling of register contents. Rules is indexed by state*AlphabetSize+symbol.
 type ScrambledRTM struct {
 	AlphabetSize int
 	NumStates    int
 	StartState   int
 	HaltState    int
-	StepBound    int // T steps
-	// Transition table: [state][readSymbol] -> Transition
-	Rules map[int]map[Symbol]Transition
+	StepBound    int
+	Rules        []Transition
 }
 
-// TrapdoorKey represents the Private Key (sk)
+// TrapdoorKey is the private register.
 type TrapdoorKey struct {
-	Perm    []Symbol // pi: Base symbol -> Scrambled symbol
-	InvPerm []Symbol // pi^-1: Scrambled symbol -> Base symbol
-	Shift   Symbol   // Secret algebraic key 'k' in M_base
+	Perm     []Symbol
+	InvPerm  []Symbol
+	Taps     []Symbol
+	Seed     []Symbol
+	Alphabet int
 }
 
-// GenerateKeys creates a scrambled reversible Turing machine and its trapdoor
+// GenerateKeys builds a scrambled LFSR machine and the register that inverts it.
 func GenerateKeys(alphabetSize, stepBound int) (*ScrambledRTM, *TrapdoorKey, error) {
-	// 1. Pick a secret modular shift 'k' (1 <= k < alphabetSize)
-	kBig, err := rand.Int(rand.Reader, big.NewInt(int64(alphabetSize-1)))
+	if alphabetSize < 2 || stepBound < 1 {
+		return nil, nil, fmt.Errorf("alphabet %d steps %d", alphabetSize, stepBound)
+	}
+	total, err := stateCount(alphabetSize, lfsrLen)
 	if err != nil {
 		return nil, nil, err
 	}
-	k := Symbol(kBig.Int64() + 1)
-
-	// 2. Generate a random permutation pi for the alphabet
-	perm := make([]Symbol, alphabetSize)
-	invPerm := make([]Symbol, alphabetSize)
-	for i := 0; i < alphabetSize; i++ {
-		perm[i] = Symbol(i)
+	perm, invPerm, err := symbolPerm(alphabetSize)
+	if err != nil {
+		return nil, nil, err
 	}
-	// Fisher-Yates shuffle using crypto/rand
-	for i := alphabetSize - 1; i > 0; i-- {
-		jBig, _ := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
-		j := int(jBig.Int64())
-		perm[i], perm[j] = perm[j], perm[i]
+	taps := make([]Symbol, lfsrLen)
+	taps[0], err = randUnit(alphabetSize)
+	if err != nil {
+		return nil, nil, err
 	}
-	for i, p := range perm {
-		invPerm[p] = Symbol(i)
+	for i := 1; i < lfsrLen; i++ {
+		taps[i], err = randSymbol(alphabetSize)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	var seed []Symbol
+	for {
+		seed, err = randRegister(alphabetSize)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !allZero(seed) {
+			break
+		}
+	}
+	label, err := randInts(total)
+	if err != nil {
+		return nil, nil, err
 	}
 
-	// 3. Build the scrambled transition table (State 0 = running, State 1 = halt)
-	rules := make(map[int]map[Symbol]Transition)
-	rules[0] = make(map[Symbol]Transition)
-
-	for baseSym := 0; baseSym < alphabetSize; baseSym++ {
-		// Base rule: write (baseSym + k) mod N, move Right (+1), stay in state 0
-		nextBaseSym := (Symbol(baseSym) + k) % Symbol(alphabetSize)
-
-		// Scramble input and output symbols using pi
-		scrambledRead := perm[baseSym]
-		scrambledWrite := perm[nextBaseSym]
-
-		rules[0][scrambledRead] = Transition{
-			Write: scrambledWrite,
-			Move:  1,
-			Next:  0,
+	n := Symbol(alphabetSize)
+	rules := make([]Transition, total*alphabetSize)
+	for enc := 0; enc < total; enc++ {
+		reg := decodeReg(enc, alphabetSize, lfsrLen)
+		fb := feedback(taps, reg, alphabetSize)
+		pub := label[enc]
+		for b := 0; b < alphabetSize; b++ {
+			read := int(perm[b])
+			next := shiftIn(reg, Symbol(b))
+			rules[pub*alphabetSize+read] = Transition{
+				Write: perm[(Symbol(b)+fb)%n],
+				Move:  1,
+				Next:  label[encodeReg(next, alphabetSize)],
+			}
 		}
 	}
 
 	pk := &ScrambledRTM{
 		AlphabetSize: alphabetSize,
-		NumStates:    2,
-		StartState:   0,
-		HaltState:    1,
+		NumStates:    total,
+		StartState:   label[encodeReg(seed, alphabetSize)],
+		HaltState:    -1,
 		StepBound:    stepBound,
 		Rules:        rules,
 	}
-
 	sk := &TrapdoorKey{
-		Perm:    perm,
-		InvPerm: invPerm,
-		Shift:   k,
+		Perm:     perm,
+		InvPerm:  invPerm,
+		Taps:     taps,
+		Seed:     seed,
+		Alphabet: alphabetSize,
 	}
-
 	return pk, sk, nil
 }
 
-// BoundedHaltingOracle simulates M_pk for up to T steps.
-// Returns (haltedWithinBound, finalTape, stepsTaken)
-func BoundedHaltingOracle(m *ScrambledRTM, input []Symbol) (bool, []Symbol, int) {
-	// Ensure tape is large enough for T steps
+// BoundedHaltingOracle runs the machine for up to T steps from a blank head
+// at the left of input. The fourth result is the register's public label
+// after the run.
+func BoundedHaltingOracle(m *ScrambledRTM, input []Symbol) (bool, []Symbol, int, int) {
 	tapeSize := len(input) + m.StepBound + 2
 	tape := make([]Symbol, tapeSize)
 	copy(tape, input)
-
-	// Fill remaining blank tape with scrambled '0'
-	blankSym := m.Rules[0][0].Write // Just an arbitrary valid symbol from alphabet
-	_ = blankSym
 	for i := len(input); i < tapeSize; i++ {
-		tape[i] = input[0] // Pad with first symbol for determinism
+		tape[i] = input[0]
 	}
 
 	state := m.StartState
 	head := 0
-
 	for step := 0; step < m.StepBound; step++ {
-		if state == m.HaltState {
-			return true, tape, step
+		if state == m.HaltState || state < 0 || state >= m.NumStates {
+			return false, tape, step, state
 		}
-		currentSym := tape[head]
-		rule, exists := m.Rules[state][currentSym]
-		if !exists {
-			return false, tape, step
+		sym := tape[head]
+		if sym < 0 || int(sym) >= m.AlphabetSize {
+			return false, tape, step, state
 		}
-
-		// Execute reversible step
+		rule := m.Rules[state*m.AlphabetSize+int(sym)]
 		tape[head] = rule.Write
 		head += rule.Move
 		state = rule.Next
 	}
-
-	// Reached step bound T cleanly (bounded halting condition satisfied)
-	return true, tape, m.StepBound
+	return true, tape, m.StepBound, state
 }
 
-// BruteForceInvert reverses the Turing machine step-by-step without the trapdoor.
-// Time complexity: O(T)
-func BruteForceInvert(m *ScrambledRTM, output []Symbol, steps int) []Symbol {
-	tape := make([]Symbol, len(output))
-	copy(tape, output)
-
-	// Construct reverse lookup table: [writtenSymbol] -> originalSymbol
-	revWrite := make(map[Symbol]Symbol)
-	for readSym, rule := range m.Rules[0] {
-		revWrite[rule.Write] = readSym
+// BruteForceInvert walks the public transition table backward for steps
+// steps. finalState is the finite-control label returned by the oracle.
+func BruteForceInvert(m *ScrambledRTM, output []Symbol, steps int, finalState int) []Symbol {
+	n := m.AlphabetSize
+	prev := make([]int, m.NumStates*n)
+	read := make([]Symbol, m.NumStates*n)
+	for i := range prev {
+		prev[i] = -1
+	}
+	for state := 0; state < m.NumStates; state++ {
+		for sym := 0; sym < n; sym++ {
+			rule := m.Rules[state*n+sym]
+			idx := rule.Next*n + int(rule.Write)
+			prev[idx] = state
+			read[idx] = Symbol(sym)
+		}
 	}
 
-	head := steps // Head ended at position T
+	tape := append([]Symbol(nil), output...)
+	state := finalState
+	head := steps
 	for step := steps - 1; step >= 0; step-- {
-		head-- // Move left (-1)
-		writtenSym := tape[head]
-		tape[head] = revWrite[writtenSym]
+		head--
+		idx := state*n + int(tape[head])
+		if prev[idx] < 0 {
+			return tape
+		}
+		tape[head] = read[idx]
+		state = prev[idx]
 	}
-
 	return tape
 }
 
-// TrapdoorInvert uses the private key (pi^-1 and k) to invert in O(inputLen) time,
-// completely bypassing the T-step simulation.
+// TrapdoorInvert replays the shift register for inputLen symbols and
+// subtracts each feedback value. The result is the tape that entered the run.
 func TrapdoorInvert(sk *TrapdoorKey, output []Symbol, inputLen int, alphabetSize int) []Symbol {
 	recovered := make([]Symbol, inputLen)
 	n := Symbol(alphabetSize)
-
+	reg := append([]Symbol(nil), sk.Seed...)
 	for i := 0; i < inputLen; i++ {
-		// 1. Unscramble the written symbol using pi^-1.
-		unscrambled := sk.InvPerm[output[i]]
-
-		// 2. Subtract the secret shift, then apply pi. The tape symbols
-		// are the scrambled alphabet, so this is the symbol that was read.
-		originalBase := (unscrambled - sk.Shift + n) % n
-		recovered[i] = sk.Perm[originalBase]
+		fb := feedback(sk.Taps, reg, alphabetSize)
+		plain := (sk.InvPerm[output[i]] - fb + n) % n
+		recovered[i] = sk.Perm[plain]
+		reg = shiftIn(reg, plain)
 	}
 	return recovered
 }
 
+func feedback(taps, reg []Symbol, n int) Symbol {
+	sum := 0
+	for i := range taps {
+		sum += int(taps[i]) * int(reg[i])
+	}
+	return Symbol(sum % n)
+}
+
+func shiftIn(reg []Symbol, sym Symbol) []Symbol {
+	next := make([]Symbol, len(reg))
+	copy(next, reg[1:])
+	next[len(reg)-1] = sym
+	return next
+}
+
+func encodeReg(reg []Symbol, n int) int {
+	enc := 0
+	pow := 1
+	for _, s := range reg {
+		enc += int(s) * pow
+		pow *= n
+	}
+	return enc
+}
+
+func decodeReg(enc, n, length int) []Symbol {
+	reg := make([]Symbol, length)
+	for i := 0; i < length; i++ {
+		reg[i] = Symbol(enc % n)
+		enc /= n
+	}
+	return reg
+}
+
+func stateCount(alphabet, length int) (int, error) {
+	const maxStates = 1 << 20
+	total := 1
+	for i := 0; i < length; i++ {
+		if alphabet == 0 || total > maxStates/alphabet {
+			return 0, fmt.Errorf("alphabet %d", alphabet)
+		}
+		total *= alphabet
+	}
+	return total, nil
+}
+
+func symbolPerm(n int) ([]Symbol, []Symbol, error) {
+	order, err := randInts(n)
+	if err != nil {
+		return nil, nil, err
+	}
+	perm := make([]Symbol, n)
+	inv := make([]Symbol, n)
+	for i, p := range order {
+		perm[i] = Symbol(p)
+		inv[p] = Symbol(i)
+	}
+	return perm, inv, nil
+}
+
+func randRegister(n int) ([]Symbol, error) {
+	reg := make([]Symbol, lfsrLen)
+	for i := range reg {
+		s, err := randSymbol(n)
+		if err != nil {
+			return nil, err
+		}
+		reg[i] = s
+	}
+	return reg, nil
+}
+
+func randUnit(n int) (Symbol, error) {
+	for {
+		s, err := randSymbol(n)
+		if err != nil {
+			return 0, err
+		}
+		if gcd(int(s), n) == 1 {
+			return s, nil
+		}
+	}
+}
+
+func randSymbol(n int) (Symbol, error) {
+	v, err := rand.Int(rand.Reader, big.NewInt(int64(n)))
+	if err != nil {
+		return 0, err
+	}
+	return Symbol(v.Int64()), nil
+}
+
+func randInts(n int) ([]int, error) {
+	p := make([]int, n)
+	for i := range p {
+		p[i] = i
+	}
+	for i := n - 1; i > 0; i-- {
+		jBig, err := rand.Int(rand.Reader, big.NewInt(int64(i+1)))
+		if err != nil {
+			return nil, err
+		}
+		j := int(jBig.Int64())
+		p[i], p[j] = p[j], p[i]
+	}
+	return p, nil
+}
+
+func allZero(reg []Symbol) bool {
+	for _, s := range reg {
+		if s != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func gcd(a, b int) int {
+	for b != 0 {
+		a, b = b, a%b
+	}
+	if a < 0 {
+		return -a
+	}
+	return a
+}
+
+func symbolsEqual(a, b []Symbol) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func main() {
 	alphabetSize := 16
-	stepBound := 10000 // T = 10,000 steps
+	stepBound := 10000
 
-	// 1. Key Generation
 	pk, sk, err := GenerateKeys(alphabetSize, stepBound)
 	if err != nil {
 		panic(err)
 	}
 
-	// Secret message x (encoded in base alphabet)
 	secretInput := []Symbol{3, 14, 1, 5, 9, 2, 6, 5}
+	fmt.Printf("LFSR taps %v seed %v\n", sk.Taps, sk.Seed)
 	fmt.Printf("Original Input (x):      %v\n", secretInput)
 
-	// 2. Forward Evaluation via Bounded Halting Oracle (runs T steps)
-	halted, outputTape, steps := BoundedHaltingOracle(pk, secretInput)
+	halted, outputTape, steps, finalState := BoundedHaltingOracle(pk, secretInput)
 	if !halted {
 		panic("Machine failed to complete within step bound T")
 	}
 	fmt.Printf("Oracle Halted at T=%d: %v...\n", steps, outputTape[:len(secretInput)])
 
-	// 3. Fast Inversion WITH Trapdoor (O(len(x)) - ignores T completely)
 	fastRecovered := TrapdoorInvert(sk, outputTape, len(secretInput), alphabetSize)
 	fmt.Printf("Trapdoor Inversion (sk): %v\n", fastRecovered)
 
-	// 4. Slow Inversion WITHOUT Trapdoor (O(T) - must step backward 10,000 times)
-	slowRecovered := BruteForceInvert(pk, outputTape, steps)
+	slowRecovered := BruteForceInvert(pk, outputTape, steps, finalState)
 	fmt.Printf("Brute-Force Invert (pk): %v\n", slowRecovered[:len(secretInput)])
+	if !symbolsEqual(fastRecovered, secretInput) || !symbolsEqual(slowRecovered[:len(secretInput)], secretInput) {
+		panic("inversion differs from input")
+	}
 }
