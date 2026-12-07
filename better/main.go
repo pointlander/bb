@@ -107,22 +107,28 @@ func SequentialPoWRun(pk *PublicRTM, tape []byte, steps int64) ([]byte, *big.Int
 	return out, q
 }
 
-// TrapdoorDecrypt recovers the original tape from finalTape in O(len(tape) + log T) time.
-// Instead of running T squarings, it jumps directly to step (T - len(tape)) and simulates
-// only the final L = len(tape) steps to peel off the last sweep's XOR mask.
-// (Note: For multi-round tape masking, each cell's cumulative mask is derived directly
-// if the message is XORed at step T; here we show single-sweep final masking + T-step delay.)
+// TrapdoorEncryptAtT masks the plaintext with the bytes of q_T. The jump to
+// q_T uses TrapdoorFastForward, so the mask does not require T squarings.
 func TrapdoorEncryptAtT(pk *PublicRTM, sk *TrapdoorKey, plaintext []byte) []byte {
-	// Jump to q_T in O(log T) time
-	qT := TrapdoorFastForward(pk, sk, pk.StepBound)
+	return applyMask(plaintext, maskAtT(pk, sk))
+}
 
-	// Expand q_T deterministically to mask the plaintext tape
-	mask := qT.Bytes()
-	ciphertext := make([]byte, len(plaintext))
-	for i := range plaintext {
-		ciphertext[i] = plaintext[i] ^ mask[i%len(mask)]
+// TrapdoorDecrypt removes the mask TrapdoorEncryptAtT applied. It jumps to
+// the same q_T with TrapdoorFastForward.
+func TrapdoorDecrypt(pk *PublicRTM, sk *TrapdoorKey, ciphertext []byte) []byte {
+	return applyMask(ciphertext, maskAtT(pk, sk))
+}
+
+func maskAtT(pk *PublicRTM, sk *TrapdoorKey) []byte {
+	return TrapdoorFastForward(pk, sk, pk.StepBound).Bytes()
+}
+
+func applyMask(msg, mask []byte) []byte {
+	out := make([]byte, len(msg))
+	for i := range msg {
+		out[i] = msg[i] ^ mask[i%len(mask)]
 	}
-	return ciphertext
+	return out
 }
 
 func main() {
@@ -144,6 +150,15 @@ func main() {
 	trapdoorTime := time.Since(start)
 	fmt.Printf("Trapdoor Jump (2^64):  Completed in %v\n", trapdoorTime)
 	fmt.Printf("Ciphertext (hex):      %x\n\n", ciphertext)
+
+	start = time.Now()
+	recovered := TrapdoorDecrypt(pk, sk, ciphertext)
+	decryptTime := time.Since(start)
+	fmt.Printf("Trapdoor Decrypt:      Completed in %v\n", decryptTime)
+	fmt.Printf("Recovered Message:     %s\n\n", recovered)
+	if string(recovered) != string(secretMsg) {
+		panic("decryption differs from input")
+	}
 
 	// 2. Benchmark a small sample of sequential PoW steps (e.g., 1,000,000 steps)
 	// to estimate how long T = 2^64 would take via brute-force Turing simulation
