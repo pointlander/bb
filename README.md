@@ -58,6 +58,10 @@ A loop is a legal run from blank registers in which a non-halting configuration 
 
 The program text lists every increment. Counting them, or stepping the program, recovers the secret and the message whenever the run is short. The trapdoor is the substitution witness for that bounded search. A matching or wider box finds the same witness. Unknown is not a decryption.
 
+`GenerateNonhalt(budget)` publishes the bouncer `1RB0LB_1LC1RB_0LZ1LA`, an X25519 point, and a step budget. The private key is the bouncer schema. Decryption replays the tape only until the first certified block, checks the schema, and opens an AES-256-GCM seal under the scalar derived from that schema. The replay has to finish inside the budget. Stepping the machine for every step of the budget does not halt and does not produce the schema.
+
+`solveBounce` recomputes the schema from the public machine, and therefore recomputes the scalar. The budget hides the certificate from an adversary who may only step the machine. It does not hide the certificate from the bouncer decider.
+
 `Glass.DiQA(steps, tau)` is a second solver for the same Ising Hamiltonian. It runs discretized quantum annealing with the linear schedule A(s)=1-s, B(s)=s and second-order Trotter angles. It returns the penalty of the most likely basis state, which is an upper bound on the ground penalty. The statevector stops at 16 spins.
 
 `testdata/hunter_biden.m` is one Minsky program: an audit that records five public milestones of the Hunter Biden laptop news story and never reaches its halt instruction. `bruteOracle` classifies that program as a loop. The verdict is about the program.
