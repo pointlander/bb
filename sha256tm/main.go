@@ -129,6 +129,24 @@ func main() {
 		fmt.Printf(" %s", act)
 	}
 	fmt.Println()
+
+	sk, err := GenerateKey(32)
+	if err != nil {
+		panic(err)
+	}
+	plain := []byte("sha256tm")
+	ct := sk.Encrypt(plain)
+	opened, err := sk.Decrypt(ct)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Printf("mask from the published tape: private open %q, public open %q\n", opened, sk.Open(ct))
+	priv, err := GenerateSig()
+	if err != nil {
+		panic(err)
+	}
+	msg := []byte("one-time")
+	fmt.Printf("one-time signature verifies: %v\n", priv.Pub.Verify(msg, priv.Sign(msg)))
 }
 
 func distinct(values []int) int {
