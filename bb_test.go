@@ -364,23 +364,54 @@ func TestBB3(t *testing.T) {
 
 // TNF shift and ones champions. BB(4) = 107 and Σ(4) = 13. BB(5) = 47176870
 // and Σ(5) = 4098. The first machine of each pair is the shift champion.
+//
+// simulateBlank counts the cells. CheckHaltWitness substitutes the same
+// run into the halting Diophantine system. When the half-tapes fit in a
+// machine int, Solve and Witness.Check evaluate that system too.
 func TestBB45Champions(t *testing.T) {
 	champs := []struct {
 		tm    string
 		steps int
 		ones  int
+		wide  bool
 	}{
-		{"1RB1LB_1LA0LC_1RZ1LD_1RD0RA", 107, 13},
-		{"1RB0RC_1LA1RA_1RZ1RD_1LD0LB", 96, 13},
-		{"1RB1LC_1RC1RB_1RD0LE_1LA1LD_1RZ0LA", 47176870, 4098},
-		{"1RB1RA_1LC1LB_1RA1LD_1RA1LE_1RZ0LC", 11798826, 4098},
+		{"1RB1LB_1LA0LC_1RZ1LD_1RD0RA", 107, 13, false},
+		{"1RB0RC_1LA1RA_1RZ1RD_1LD0LB", 96, 13, false},
+		{"1RB1LC_1RC1RB_1RD0LE_1LA1LD_1RZ0LA", 47176870, 4098, true},
+		{"1RB1RA_1LC1LB_1RA1LD_1RA1LE_1RZ0LC", 11798826, 4098, true},
 	}
 	for _, row := range champs {
-		steps, ones, halted := simulateBlank(MustParse(row.tm), 50000000)
-		if !halted || steps != row.steps || ones != row.ones {
-			t.Fatalf("%s: halted=%v steps=%d ones=%d, want halt %d %d",
-				row.tm, halted, steps, ones, row.steps, row.ones)
-		}
+		t.Run(row.tm, func(t *testing.T) {
+			m := MustParse(row.tm)
+			steps, ones, halted := simulateBlank(m, row.steps)
+			if !halted || steps != row.steps || ones != row.ones {
+				t.Fatalf("halted=%v steps=%d ones=%d, want halt %d %d",
+					halted, steps, ones, row.steps, row.ones)
+			}
+			wSteps, wOnes, eqs, unknowns, err := CheckHaltWitness(m, row.steps)
+			if err != nil || wSteps != row.steps || wOnes != row.ones {
+				t.Fatalf("diophantine witness steps=%d ones=%d eqs=%d unknowns=%d err=%v, want %d %d",
+					wSteps, wOnes, eqs, unknowns, err, row.steps, row.ones)
+			}
+			w := Solve(m, row.steps)
+			if row.wide {
+				if w.Kind != KindOverflow {
+					t.Fatalf("Solve returned %s for a tape that overflows a machine int", w.Kind)
+				}
+				return
+			}
+			if w.Kind != KindHalt || w.Steps() != row.steps || w.Ones != row.ones {
+				t.Fatalf("Solve returned %s steps=%d ones=%d", w.Kind, w.Steps(), w.Ones)
+			}
+			gotEqs, gotUnknowns, err := w.Check()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if gotEqs != eqs || gotUnknowns != unknowns {
+				t.Fatalf("Check has %d equations and %d unknowns, CheckHaltWitness has %d and %d",
+					gotEqs, gotUnknowns, eqs, unknowns)
+			}
+		})
 	}
 }
 

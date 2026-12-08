@@ -4,7 +4,10 @@
 
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"math/big"
+)
 
 // Kind classifies the Diophantine certificate found for a machine.
 type Kind int
@@ -620,8 +623,12 @@ func noHaltBuilder(m Machine, stream bool) *builder {
 //
 //	L = Σ bit_i 2^i, bit_i(bit_i-1) = 0
 //	ones = Σ bits of L and of R.
+//
+// The powers of two in that expansion are int coefficients. Past 60 bits
+// the expansion uses the bits of the final half-tapes, which still sum
+// to those integers. CheckHaltWitness counts the same width.
 func emitOnes(b *builder, final Snap, l, r Var, steps, ones int) {
-	bits := 2*steps + 1
+	bits := onesWidth(bitWidth(final.L), bitWidth(final.R), steps)
 	lBits := emitBits(b, "ell", l, final.L, bits)
 	rBits := emitBits(b, "rho", r, final.R, bits)
 	sum := con(0)
@@ -633,6 +640,253 @@ func emitOnes(b *builder, final Snap, l, r Var, steps, ones int) {
 	}
 	ov := b.fresh("ones", ones)
 	b.eq("ones count", sub(variable(ov), sum))
+}
+
+// onesWidth is the bit length of the final-tape expansion. A run of T
+// steps fits in 2T+1 bits. When that bound passes 60, the powers of two
+// no longer fit in an int coefficient, and the width is the larger
+// bit length of the two final half-tapes.
+func onesWidth(lBits, rBits, steps int) int {
+	bound := 2*steps + 1
+	if bound <= 60 {
+		return bound
+	}
+	if lBits > rBits {
+		return lBits
+	}
+	return rBits
+}
+
+func bitWidth(v int) int {
+	n := 0
+	for v > 0 {
+		v >>= 1
+		n++
+	}
+	return n
+}
+
+// CheckHaltWitness substitutes the blank-tape run into the halting
+// Diophantine system, one equation at a time. Half-tapes are unbounded
+// integers, so a run whose half-tapes overflow Snap still has a witness.
+//
+// The equations are the KindHalt system: a blank start, one transition
+// block per step, halt in the last state, and the ones count as a bit
+// expansion of the final tape. Each block determines the next
+// configuration, which is how Solve obtains the run. The returned
+// counts match Witness.Check when the half-tapes fit in a machine int.
+func CheckHaltWitness(m Machine, limit int) (steps, ones, equations, unknowns int, err error) {
+	if m.N < 1 || m.N > 6 {
+		return 0, 0, 0, 0, fmt.Errorf("states %d", m.N)
+	}
+	if limit < 1 {
+		return 0, 0, 0, 0, fmt.Errorf("limit %d", limit)
+	}
+	if err := transitionAgrees(m); err != nil {
+		return 0, 0, 0, 0, err
+	}
+	if err := productAgrees(m.N - 1); err != nil {
+		return 0, 0, 0, 0, err
+	}
+	if err := productAgrees(m.N); err != nil {
+		return 0, 0, 0, 0, err
+	}
+
+	var L, R, u, v, nL, nR, scratch, acc, addend big.Int
+	q := 0
+	h := 0
+	// Start configuration: state A, blank tape, head at 0.
+	// The system stores the head shifted by the step count, so the
+	// start-head unknown is that count and the difference equations
+	// are unchanged.
+	equations = 4
+	unknowns = 4
+
+	for steps < limit {
+		if inStateValue(q, m.N-1) != 0 {
+			return steps, 0, 0, 0, fmt.Errorf("state %d is outside the running states at step %d", q, steps)
+		}
+		equations++
+
+		sym := int(R.Bit(0))
+		bit := int(L.Bit(0))
+		u.Rsh(&R, 1)
+		v.Rsh(&L, 1)
+		if !splitOK(&scratch, &addend, &R, &u, sym) {
+			return steps, 0, 0, 0, fmt.Errorf("split right tape %d", steps)
+		}
+		if !splitOK(&scratch, &addend, &L, &v, bit) {
+			return steps, 0, 0, 0, fmt.Errorf("split left tape %d", steps)
+		}
+		equations += 2
+
+		tr := m.T[q][sym]
+		if !tr.Defined {
+			return steps, 0, 0, 0, fmt.Errorf("undefined transition at step %d", steps)
+		}
+		w, d, n := tr.Write, tr.Dir, tr.Next
+		if w*(w-1) != 0 || d*(d-1) != 0 || sym*(sym-1) != 0 || bit*(bit-1) != 0 {
+			return steps, 0, 0, 0, fmt.Errorf("bit outside {0,1} at step %d", steps)
+		}
+		equations += 4
+		if inStateValue(n, m.N) != 0 {
+			return steps, 0, 0, 0, fmt.Errorf("next state %d at step %d", n, steps)
+		}
+		equations++
+
+		scale, wp, dp, np := transitionAt(m, q, sym)
+		if wp != scale*w || dp != scale*d || np != scale*n {
+			return steps, 0, 0, 0, fmt.Errorf("transition table at step %d", steps)
+		}
+		equations += 3
+
+		// L' = d (2 L + w) + (1-d) v
+		// R' = d u + (1-d) (4 u + 2 w + b)
+		if d == 1 {
+			nL.Lsh(&L, 1)
+			addend.SetInt64(int64(w))
+			nL.Add(&nL, &addend)
+			nR.Set(&u)
+		} else {
+			nL.Set(&v)
+			nR.Lsh(&u, 2)
+			addend.SetInt64(int64(2*w + bit))
+			nR.Add(&nR, &addend)
+		}
+		equations += 2
+
+		nh := h + 2*d - 1
+		equations += 2 // next head, next state
+		unknowns += 11
+
+		L.Set(&nL)
+		R.Set(&nR)
+		q = n
+		h = nh
+		steps++
+		if q == m.N {
+			equations++
+			if h < -steps {
+				return steps, 0, 0, 0, fmt.Errorf("shifted head %d is negative", h+steps)
+			}
+			nbits := onesWidth(L.BitLen(), R.BitLen(), steps)
+			lOnes, ok := expandBits(&acc, &L, nbits)
+			if !ok {
+				return steps, 0, 0, 0, fmt.Errorf("left bit expansion")
+			}
+			rOnes, ok := expandBits(&acc, &R, nbits)
+			if !ok {
+				return steps, 0, 0, 0, fmt.Errorf("right bit expansion")
+			}
+			ones = lOnes + rOnes
+			equations += 2*nbits + 3
+			unknowns += 2*nbits + 1
+			return steps, ones, equations, unknowns, nil
+		}
+	}
+	return steps, 0, 0, 0, fmt.Errorf("no halt within %d steps", limit)
+}
+
+// splitOK reports whether tape = 2*hi + bit.
+func splitOK(scratch, addend, tape, hi *big.Int, bit int) bool {
+	scratch.Lsh(hi, 1)
+	addend.SetInt64(int64(bit))
+	scratch.Add(scratch, addend)
+	return scratch.Cmp(tape) == 0
+}
+
+// expandBits checks tape = Σ_{i<n} bit_i 2^i with bit_i in {0,1} and
+// returns the number of 1-bits. Bits at or above n make it fail.
+func expandBits(acc, tape *big.Int, n int) (int, bool) {
+	acc.SetInt64(0)
+	ones := 0
+	for i := 0; i < n; i++ {
+		if tape.Bit(i) == 1 {
+			acc.SetBit(acc, i, 1)
+			ones++
+		}
+	}
+	return ones, acc.Cmp(tape) == 0
+}
+
+// transitionAgrees checks that transitionAt is the integer value of
+// transitionPolys at every state and scanned symbol.
+func transitionAgrees(m Machine) error {
+	b := &builder{}
+	qv := b.fresh("q", 0)
+	sv := b.fresh("s", 0)
+	for q := 0; q < m.N; q++ {
+		for s := 0; s < 2; s++ {
+			b.val[int(qv)] = q
+			b.val[int(sv)] = s
+			scale, wp, dp, np := transitionPolys(m, qv, sv)
+			gotScale, gw, gd, gn := transitionAt(m, q, s)
+			if gotScale != scale || gw != wp.Eval(b.val) || gd != dp.Eval(b.val) || gn != np.Eval(b.val) {
+				return fmt.Errorf("transition polynomial at state %d symbol %d", q, s)
+			}
+		}
+	}
+	return nil
+}
+
+// productAgrees checks that inStateValue is the integer value of inStates.
+func productAgrees(max int) error {
+	b := &builder{}
+	v := b.fresh("q", 0)
+	p := inStates(v, max)
+	for q := 0; q <= max+1; q++ {
+		b.val[int(v)] = q
+		if p.Eval(b.val) != inStateValue(q, max) {
+			return fmt.Errorf("state polynomial at %d", q)
+		}
+	}
+	return nil
+}
+
+// inStateValue is ∏_{k=0}^{max} (q-k), the value of inStates.
+func inStateValue(q, max int) int {
+	p := 1
+	for k := 0; k <= max; k++ {
+		p *= q - k
+	}
+	return p
+}
+
+// transitionAt is transitionPolys evaluated at an integer state and symbol.
+func transitionAt(m Machine, qv, s int) (scale, write, dir, next int) {
+	scale = lagrangeScale(m.N)
+	var basis [6]int
+	for i := 0; i < m.N; i++ {
+		den := 1
+		prod := 1
+		for j := 0; j < m.N; j++ {
+			if i == j {
+				continue
+			}
+			den *= i - j
+			prod *= qv - j
+		}
+		basis[i] = (scale / den) * prod
+	}
+	for st := 0; st < m.N; st++ {
+		for sym := 0; sym < 2; sym++ {
+			tr := m.T[st][sym]
+			wv, dv, nv := 0, 0, 0
+			if tr.Defined {
+				wv, dv, nv = tr.Write, tr.Dir, tr.Next
+			}
+			sel := basis[st]
+			if sym == 0 {
+				sel *= 1 - s
+			} else {
+				sel *= s
+			}
+			write += wv * sel
+			dir += dv * sel
+			next += nv * sel
+		}
+	}
+	return scale, write, dir, next
 }
 
 func emitBits(b *builder, prefix string, tape Var, value, n int) []Var {
