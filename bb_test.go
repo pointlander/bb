@@ -362,6 +362,70 @@ func TestBB3(t *testing.T) {
 		proof.Closed, proof.Bounce, len(proof.StepChamps), len(proof.SigmaChamps))
 }
 
+// TNF shift and ones champions. BB(4) = 107 and Σ(4) = 13. BB(5) = 47176870
+// and Σ(5) = 4098. The first machine of each pair is the shift champion.
+func TestBB45Champions(t *testing.T) {
+	champs := []struct {
+		tm    string
+		steps int
+		ones  int
+	}{
+		{"1RB1LB_1LA0LC_1RZ1LD_1RD0RA", 107, 13},
+		{"1RB0RC_1LA1RA_1RZ1RD_1LD0LB", 96, 13},
+		{"1RB1LC_1RC1RB_1RD0LE_1LA1LD_1RZ0LA", 47176870, 4098},
+		{"1RB1RA_1LC1LB_1RA1LD_1RA1LE_1RZ0LC", 11798826, 4098},
+	}
+	for _, row := range champs {
+		steps, ones, halted := simulateBlank(MustParse(row.tm), 50000000)
+		if !halted || steps != row.steps || ones != row.ones {
+			t.Fatalf("%s: halted=%v steps=%d ones=%d, want halt %d %d",
+				row.tm, halted, steps, ones, row.steps, row.ones)
+		}
+	}
+}
+
+// simulateBlank runs m from a blank tape until it halts or takes limit steps.
+// The halting transition counts. ones is the number of 1s left on the tape.
+func simulateBlank(m Machine, limit int) (steps, ones int, halted bool) {
+	tape := []byte{0}
+	lo := 0
+	head := 0
+	q := 0
+	for steps < limit {
+		i := head - lo
+		if i < 0 {
+			n := make([]byte, len(tape)-i)
+			copy(n[-i:], tape)
+			tape = n
+			lo = head
+			i = 0
+		} else if i >= len(tape) {
+			n := make([]byte, i+1)
+			copy(n, tape)
+			tape = n
+		}
+		tr := m.T[q][tape[i]]
+		if !tr.Defined {
+			return steps, 0, false
+		}
+		tape[i] = byte(tr.Write)
+		if tr.Dir == 1 {
+			head++
+		} else {
+			head--
+		}
+		q = tr.Next
+		steps++
+		if q == m.N {
+			for _, c := range tape {
+				ones += int(c)
+			}
+			return steps, ones, true
+		}
+	}
+	return steps, 0, false
+}
+
 func contains(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {
