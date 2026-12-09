@@ -335,6 +335,34 @@ func TestTraceHaltOutsideWidthStaysUnknown(t *testing.T) {
 	}
 }
 
+func TestIsingSolvesPastTwentySpins(t *testing.T) {
+	if maxExactSpins < 24 {
+		t.Fatalf("exact box is %d spins", maxExactSpins)
+	}
+	p := make(Program, 9)
+	for i := range p {
+		p[i] = Instr{Op: OpHalt}
+	}
+	tr, err := p.compileTrace(2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.pen.n != 22 {
+		t.Fatalf("spins %d", tr.pen.n)
+	}
+	want, ok := p.Window(2, 1)
+	if !ok {
+		t.Fatal("window")
+	}
+	verdict, got, err := p.SolveIsing(2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict != VerdictHalt || !sameFrames(got, want) {
+		t.Fatalf("verdict %s frames %v", verdict, got)
+	}
+}
+
 func TestWidthTwoRunSatisfiesSystem(t *testing.T) {
 	p := Program{
 		{Op: OpInc, Reg: 0, Next: 1},

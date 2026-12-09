@@ -8,7 +8,7 @@ import "sync"
 
 // decideByIsing asks SolveIsing before the trace search in Solve.
 //
-// Two blank-tape cases fit in the 20-spin box. A machine with no halt
+// Two blank-tape cases fit in the exact-search box. A machine with no halt
 // instruction is the register program that decrements A and stays at
 // instruction 0; SolveIsing reports loop, and the witness is KindNoHalt.
 // A machine whose first blank-tape transition enters halt is the

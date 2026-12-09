@@ -364,7 +364,10 @@ func cutoffHolds(u int, v int64) bool {
 }
 
 // maxExactSpins is the largest logical width SolveIsing enumerates.
-const maxExactSpins = 20
+// 24 spins is 16 times the old 20-spin box, so a trace that previously
+// exceeded the box can be searched. Enumeration is 2^n; a 24-spin search
+// takes about fifteen seconds.
+const maxExactSpins = 24
 
 // A Verdict is what the bounded oracle can say about a program.
 // Halt is a zero of the halting polynomial. Loop is a zero of the loop

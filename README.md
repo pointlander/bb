@@ -50,11 +50,11 @@ The finite step bound, the closed position sets, and the bouncer schema decide e
 - otherwise a zero of the loop polynomial is **loop**
 - neither zero is **unknown**
 
-A loop is a legal run from blank registers in which a non-halting configuration occurs twice. The step relation then repeats that interval forever. Unknown means this box has neither certificate. An increment that never repeats is unknown in every finite box. Exact search stops at 20 logical spins. Past that bound the search returns an error rather than a verdict.
+A loop is a legal run from blank registers in which a non-halting configuration occurs twice. The step relation then repeats that interval forever. Unknown means this box has neither certificate. An increment that never repeats is unknown in every finite box. Exact search stops at 24 logical spins. Past that bound the search returns an error rather than a verdict.
 
 `MintTrapdoor(secret)` publishes a straight-line program that increments register A once per unit of the secret and then halts. The trapdoor is that halting trace. The public value also carries the halt polynomial, without the solution vector. `Encrypt(message)` replaces the halt with one increment of register B per unit of the message, then a new halt. The sender does not run the machine. The final B of a halting run is the message.
 
-`Decrypt` replays the stored trace and steps only the added suffix, then substitutes those frames into the halt polynomial. A zero is halt, and the message is the final B when the final A is still the secret. `Search(times, width)` asks `SolveIsing` and does not step the program. A box that ends before the halt returns unknown and no message. A witness above 20 logical spins still satisfies the polynomial by substitution, and the search returns an error.
+`Decrypt` replays the stored trace and steps only the added suffix, then substitutes those frames into the halt polynomial. A zero is halt, and the message is the final B when the final A is still the secret. `Search(times, width)` asks `SolveIsing` and does not step the program. A box that ends before the halt returns unknown and no message. A witness above 24 logical spins still satisfies the polynomial by substitution, and the search returns an error.
 
 The program text lists every increment. Counting them, or stepping the program, recovers the secret and the message whenever the run is short. The trapdoor is the substitution witness for that bounded search. A matching or wider box finds the same witness. Unknown is not a decryption.
 
