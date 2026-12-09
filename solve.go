@@ -106,6 +106,14 @@ func (w Witness) Steps() int {
 // fixed. Halt, cycler, and translated-cycler conditions are polynomial
 // equations on that solution. The first certificate found is returned.
 func Solve(m Machine, limit int) Witness {
+	if w, ok := decideByIsing(m); ok {
+		return w
+	}
+	return solveTrace(m, limit)
+}
+
+// solveTrace searches for a Diophantine certificate by stepping m.
+func solveTrace(m Machine, limit int) Witness {
 	if noHaltTransition(m) {
 		return Witness{M: m, Kind: KindNoHalt}
 	}
