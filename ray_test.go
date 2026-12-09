@@ -105,6 +105,9 @@ func TestChampionRay(t *testing.T) {
 		t.Fatalf("check eqs=%d unknowns=%d err=%v, system eqs=%d unknowns=%d",
 			eqs, unknowns, err, len(sys.Eqs), len(sys.Names))
 	}
+	if kind, steps, ones := RayHalt(m, 6); kind != KindHalt || steps != 6 || ones != 4 {
+		t.Fatalf("wide ray %s steps=%d ones=%d", kind, steps, ones)
+	}
 }
 
 func TestRayAgreesWithStep(t *testing.T) {
@@ -209,5 +212,80 @@ func TestBB2RayAgrees(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestWideRayAgreesWithStep(t *testing.T) {
+	machines := []string{
+		"1RB1LB_1LA1RZ",
+		"1RB1RZ_1LB0RC_1LC1LA",
+		"1RB1LC_1RC1RB_1RD0LE_1LA1LD_1RZ0LA",
+	}
+	for _, tm := range machines {
+		m := MustParse(tm)
+		sc := compileScene(m)
+		var L, R, nL, nR big.Int
+		for l := 0; l < 32; l++ {
+			for r := 0; r < 32; r++ {
+				for q := 0; q < m.N; q++ {
+					s := Snap{Q: q, H: 0, L: l, R: r}
+					want, err := m.Step(s)
+					if err != nil {
+						t.Fatalf("%s step %+v: %v", tm, s, err)
+					}
+					p := sc.pieces[((q*2+(l&1))*2 + (r & 1))]
+					L.SetInt64(int64(l))
+					R.SetInt64(int64(r))
+					applyPiece(p, &L, &R, &nL, &nR)
+					if !nL.IsInt64() || !nR.IsInt64() || nL.Int64() != int64(want.L) || nR.Int64() != int64(want.R) {
+						t.Fatalf("%s %+v: wide L=%s R=%s, step L=%d R=%d", tm, s, nL.String(), nR.String(), want.L, want.R)
+					}
+					if p.next != want.Q || p.absorb != (want.Q == m.N) {
+						t.Fatalf("%s %+v: piece next=%d absorb=%v, step q=%d", tm, s, p.next, p.absorb, want.Q)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Champions only. BB(3) = 21 and Σ(3) = 6. BB(4) = 107 and Σ(4) = 13.
+// BB(5) = 47176870 and Σ(5) = 4098. The wide ray is required for BB(5),
+// whose half-tapes do not fit in a snap. The smaller champions also agree
+// with Trace.
+func TestRayChampions(t *testing.T) {
+	champs := []struct {
+		tm        string
+		steps     int
+		ones      int
+		unbounded bool
+	}{
+		{"1RB1RZ_1LB0RC_1LC1LA", 21, 5, false},
+		{"1RB1RZ_0RC1RB_1LC1LA", 14, 6, false},
+		{"1RB1RC_1LC1RZ_1RA0LB", 13, 6, false},
+		{"1RB1LC_1LA1RB_1LB1RZ", 13, 6, false},
+		{"1RB1RA_1LC1RZ_1RA1LB", 12, 6, false},
+		{"1RB1LC_1RC1RZ_1LA0LB", 11, 6, false},
+		{"1RB1LB_1LA0LC_1RZ1LD_1RD0RA", 107, 13, false},
+		{"1RB0RC_1LA1RA_1RZ1RD_1LD0LB", 96, 13, false},
+		{"1RB1LC_1RC1RB_1RD0LE_1LA1LD_1RZ0LA", 47176870, 4098, true},
+		{"1RB1RA_1LC1LB_1RA1LD_1RA1LE_1RZ0LC", 11798826, 4098, true},
+	}
+	for _, row := range champs {
+		t.Run(row.tm, func(t *testing.T) {
+			t.Parallel()
+			m := MustParse(row.tm)
+			kind, steps, ones := RayHalt(m, row.steps)
+			if kind != KindHalt || steps != row.steps || ones != row.ones {
+				t.Fatalf("wide ray %s steps=%d ones=%d, want halt %d %d", kind, steps, ones, row.steps, row.ones)
+			}
+			if row.unbounded {
+				return
+			}
+			w := Trace(m, row.steps)
+			if w.Kind != KindHalt || w.Steps() != row.steps || w.Ones != row.ones {
+				t.Fatalf("trace %s steps=%d ones=%d, want halt %d %d", w.Kind, w.Steps(), w.Ones, row.steps, row.ones)
+			}
+		})
 	}
 }

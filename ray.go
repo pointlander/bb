@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"math/big"
+	"math/bits"
 	"strings"
 )
 
@@ -30,6 +31,10 @@ import (
 // same step bound used for BB(2). A ray still in flight at that bound is
 // undecided, which is a property of the bound. This is not a decision
 // procedure for arbitrary machines.
+//
+// RayHalt evaluates the same refractions on unbounded dyadic integers,
+// the numerators of y and z. That carries the BB(3), BB(4), and BB(5)
+// champions to the absorber. It keeps no configuration list.
 
 var (
 	ratZero = big.NewRat(0, 1)
@@ -48,6 +53,7 @@ type piece struct {
 	defined    bool
 	absorb     bool
 	next       int
+	write      int
 	dH         int
 	yy, yz, yb *big.Rat
 	zy, zz, zb *big.Rat
@@ -88,7 +94,7 @@ func refraction(tr Trans, leftBit, symbol, haltState int) piece {
 	if !tr.Defined || (tr.Write != 0 && tr.Write != 1) || (tr.Dir != 0 && tr.Dir != 1) {
 		return piece{}
 	}
-	p := piece{defined: true, absorb: tr.Next == haltState, next: tr.Next}
+	p := piece{defined: true, absorb: tr.Next == haltState, next: tr.Next, write: tr.Write}
 	if tr.Dir == 1 {
 		p.dH = 1
 		p.yy = big.NewRat(1, 2)
@@ -380,4 +386,90 @@ func addHead(h, d int) (int, bool) {
 		return 0, false
 	}
 	return h + d, true
+}
+
+// applyPiece is one refraction on the dyadic numerators. L and R are the
+// half-tapes whose place values are the bits of y and z, least significant
+// bit closest to the head. nL and nR must not alias L or R. The shifts are
+// the affine laws in refraction: a right move inserts the written bit at
+// the head of the left tape and drops the scanned bit, and a left move
+// does the mirror.
+func applyPiece(p piece, L, R, nL, nR *big.Int) {
+	if p.dH == 1 {
+		nL.Lsh(L, 1)
+		if p.write == 1 {
+			nL.SetBit(nL, 0, 1)
+		}
+		nR.Rsh(R, 1)
+		return
+	}
+	left := L.Bit(0)
+	nL.Rsh(L, 1)
+	nR.Rsh(R, 1)
+	nR.Lsh(nR, 2)
+	if p.write == 1 {
+		nR.SetBit(nR, 1, 1)
+	}
+	if left == 1 {
+		nR.SetBit(nR, 0, 1)
+	}
+}
+
+// RayHalt follows the blank-tape ray until it enters an absorber, escapes,
+// or has refracted limit times.
+//
+// Half-tapes stay dyadic integers, so a champion whose tape does not fit
+// in a snap still reaches the absorber. Configurations are not stored, and
+// this does not search for a cycler or a translated cycler. A ray still in
+// flight at the bound is undecided. The BB(5) champions are two such runs;
+// the bound has to be at least the halting step.
+func RayHalt(m Machine, limit int) (kind Kind, steps, ones int) {
+	sc := compileScene(m)
+	if sc.noHaltScene() {
+		return KindNoHalt, 0, 0
+	}
+	var buf [2][2]big.Int
+	for i := range buf {
+		for j := range buf[i] {
+			reserveDyadic(&buf[i][j], 32768)
+		}
+	}
+	cur := 0
+	q := 0
+	for steps < limit {
+		if q < 0 || q >= sc.n {
+			return KindOverflow, steps, 0
+		}
+		L := &buf[cur][0]
+		R := &buf[cur][1]
+		left := int(L.Bit(0))
+		sym := int(R.Bit(0))
+		p := sc.pieces[((q*2+left)*2 + sym)]
+		if !p.defined {
+			return KindUndefined, steps, 0
+		}
+		next := 1 - cur
+		applyPiece(p, L, R, &buf[next][0], &buf[next][1])
+		cur = next
+		q = p.next
+		steps++
+		if p.absorb {
+			return KindHalt, steps, popcountBig(&buf[cur][0]) + popcountBig(&buf[cur][1])
+		}
+	}
+	return KindUndecided, steps, 0
+}
+
+// reserveDyadic gives z room for a half-tape of n bits and then clears it.
+func reserveDyadic(z *big.Int, n int) {
+	z.SetBit(z, n, 1)
+	z.SetUint64(0)
+}
+
+func popcountBig(x *big.Int) int {
+	n := 0
+	for _, w := range x.Bits() {
+		n += bits.OnesCount(uint(w))
+	}
+	return n
 }
