@@ -6,6 +6,7 @@ package main
 
 import (
 	"math/big"
+	"os"
 	"strings"
 	"testing"
 )
@@ -148,5 +149,33 @@ func TestFourierEscapeAndNoAbsorber(t *testing.T) {
 	}
 	if !strings.Contains(FourierTrain(partial), "escape") {
 		t.Fatal(FourierTrain(partial))
+	}
+}
+
+func TestFourierDiagram(t *testing.T) {
+	m := MustParse("1RB1LB_1LA1RZ")
+	page := FourierHTML(m)
+	for _, s := range []string{
+		"Fourier cascade for 1RB1LB_1LA1RZ",
+		"Halt-port detector after 6 stages. Spot (3/4, 3/4) decodes to 4 ones.",
+		"spot (0, 0) → (1/2, 0)",
+		"spot (1/2, 0) → (0, 3/4)",
+		"spot (0, 3/4) → (0, 3/8)",
+		"spot (0, 3/8) → (0, 7/16)",
+		"spot (0, 7/16) → (1/2, 7/8)",
+		"spot (1/2, 7/8) → (3/4, 3/4)",
+		`data-period="2" data-order="+1" data-teeth="4"`,
+		`data-period="2" data-order="-1" data-teeth="4"`,
+		`data-period="4" data-order="+1" data-teeth="2"`,
+		`data-period="4/3" data-order="+1" data-teeth="6"`,
+		`data-order="0" data-teeth="0"`,
+		"head + 1 · absorber",
+	} {
+		if !strings.Contains(page, s) {
+			t.Fatalf("missing %q", s)
+		}
+	}
+	if err := os.WriteFile("fourier.html", []byte(page), 0644); err != nil {
+		t.Fatal(err)
 	}
 }

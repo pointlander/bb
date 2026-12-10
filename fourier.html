@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fourier cascade for 1RB1LB_1LA1RZ</title>
+<style>
+
+body { margin: 0; background: #f7f4ef; color: #1c2430; font-family: Georgia, "Iowan Old Style", Palatino, serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 28px 24px 56px; }
+h1 { font-size: 26px; font-weight: 600; margin: 0 0 8px; }
+h2 { font-size: 18px; font-weight: 600; margin: 0 0 8px; }
+h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
+p { margin: 0 0 10px; line-height: 1.4; }
+.lead, .note { font-size: 14px; }
+.halt { background: #f8e8e4; border: 1px solid #9b2c2c; padding: 8px 12px; }
+.anatomy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.block { border: 1px solid #1c2430; background: #fff; padding: 8px 10px; min-width: 96px; text-align: center; font-size: 13px; }
+.block span, .lens span { display: block; font-size: 11px; letter-spacing: 0.02em; }
+.block.port { background: #f8e8e4; }
+.arrow { font-size: 18px; }
+.lens { width: 22px; height: 78px; border: 2px solid #2c6e9b; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: rgba(44,110,155,0.12); font-size: 11px; }
+.mask { display: grid; grid-template-columns: 64px 64px; grid-template-rows: 36px 36px; border: 1px solid #1c2430; font-size: 10px; text-align: center; }
+.mask div { display: flex; align-items: center; justify-content: center; background: #f6ecd4; border: 1px solid #c8b48a; }
+.mask .hi { background: #f3d7a1; }
+.plates { display: flex; flex-wrap: wrap; gap: 16px; }
+.plate { margin: 0; width: 250px; }
+.plate figcaption, figure figcaption { font-family: ui-monospace, Menlo, monospace; font-size: 11px; line-height: 1.35; margin-top: 4px; }
+.stage, .quad { background: #fff; border: 1px solid #d5d0c8; padding: 10px 12px; margin: 0 0 10px; }
+.stage header { font-weight: 600; font-size: 14px; }
+.spots, .route { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.axes { display: flex; flex-wrap: wrap; gap: 16px; }
+figure { margin: 0; }
+.quads { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.quad.onpath { border-color: #1f7a4d; background: #f3faf5; }
+svg.grating { display: block; max-width: 100%; }
+</style>
+</head>
+<body>
+<main>
+<h1>Fourier cascade for 1RB1LB_1LA1RZ</h1>
+<p class="lead">Each quadrant is one 4f stage. Lens ratio f2/f1 magnifies the spot. A grating in the Fourier plane shifts it by one transmitted order, shift = f2·λ/Λ. The image-plane mask reads the leading bits and includes the boundary in the 1-port.</p>
+<section>
+<h2>One stage</h2>
+<div class="anatomy">
+<div class="block"><span>object plane</span><strong>spot (y, z)</strong></div>
+<div class="arrow">→</div>
+<div class="lens" title="lens f1"><span>f1</span></div>
+<div class="arrow">→</div>
+<div class="block"><span>Fourier plane</span><strong>grating, one order</strong></div>
+<div class="arrow">→</div>
+<div class="lens" title="lens f2"><span>f2</span></div>
+<div class="arrow">→</div>
+<div class="mask" aria-label="image-plane mask, boundary in the 1-port">
+<div>left 0<br>symbol 1</div>
+<div class="hi">left 1<br>symbol 1</div>
+<div>left 0<br>symbol 0</div>
+<div class="hi">left 1<br>symbol 0</div>
+</div>
+<div class="arrow">→</div>
+<div class="block port"><span>port</span><strong>next slab or absorber</strong></div>
+</div>
+<p class="note">Mask axes: y increases to the right, z increases upward. The right column and the boundary are left bit 1. The top row and the boundary are symbol 1.</p>
+</section>
+<section>
+<h2>Diffraction gratings</h2>
+<p class="note">The window is 8λ wide. Order +1 rises to the right, steep face on the right. Order −1 is mirrored. Order 0 is an empty Fourier plane.</p>
+<div class="plates">
+<figure class="plate">
+<svg class="grating" viewBox="0 0 240 72" width="240" height="72" data-period="2" data-order="+1" data-teeth="4"><rect width="240" height="72" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,69.00 60.00,3.00 60.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="60.00,69.00 120.00,3.00 120.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="120.00,69.00 180.00,3.00 180.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="180.00,69.00 240.00,3.00 240.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg><figcaption>Λ/λ=2 · order +1 · shift 1/2<br>slab A y, left 0 symbol 0<br>slab A y, left 1 symbol 0<br>slab A z, left 1 symbol 1<br>slab B y, left 0 symbol 1<br>slab B y, left 1 symbol 1</figcaption>
+</figure>
+<figure class="plate">
+<svg class="grating" viewBox="0 0 240 72" width="240" height="72" data-period="" data-order="0" data-teeth="0"><rect width="240" height="72" fill="#d5e4f2" stroke="#1c2430"/><text x="120" y="40" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg><figcaption>order 0 · empty Fourier plane<br>slab A z, left 0 symbol 0<br>slab A y, left 0 symbol 1<br>slab A z, left 0 symbol 1<br>slab A z, left 1 symbol 0<br>slab B y, left 0 symbol 0</figcaption>
+</figure>
+<figure class="plate">
+<svg class="grating" viewBox="0 0 240 72" width="240" height="72" data-period="2" data-order="-1" data-teeth="4"><rect width="240" height="72" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,3.00 60.00,69.00 0.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="60.00,3.00 120.00,69.00 60.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="120.00,3.00 180.00,69.00 120.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="180.00,3.00 240.00,69.00 180.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg><figcaption>Λ/λ=2 · order -1 · shift -1<br>slab A y, left 1 symbol 1<br>slab B z, left 0 symbol 1<br>slab B y, left 1 symbol 0<br>slab B z, left 1 symbol 1</figcaption>
+</figure>
+<figure class="plate">
+<svg class="grating" viewBox="0 0 240 72" width="240" height="72" data-period="4" data-order="+1" data-teeth="2"><rect width="240" height="72" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,69.00 120.00,3.00 120.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="120.00,69.00 240.00,3.00 240.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg><figcaption>Λ/λ=4 · order +1 · shift 1/4<br>slab B z, left 0 symbol 0</figcaption>
+</figure>
+<figure class="plate">
+<svg class="grating" viewBox="0 0 240 72" width="240" height="72" data-period="4/3" data-order="+1" data-teeth="6"><rect width="240" height="72" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,69.00 40.00,3.00 40.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="40.00,69.00 80.00,3.00 80.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="80.00,69.00 120.00,3.00 120.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="120.00,69.00 160.00,3.00 160.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="160.00,69.00 200.00,3.00 200.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="200.00,69.00 240.00,3.00 240.00,69.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg><figcaption>Λ/λ=4/3 · order +1 · shift 3/4<br>slab B z, left 1 symbol 0</figcaption>
+</figure>
+</div>
+</section>
+<section>
+<h2>Blank-tape spot</h2>
+<p class="halt">Halt-port detector after 6 stages. Spot (3/4, 3/4) decodes to 4 ones.</p>
+<article class="stage">
+<header>Stage 1 · slab A · left bit 0 · symbol 0 · head 0 → 1</header>
+<p class="spots">spot (0, 0) → (1/2, 0) · route slab B</p>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=2 f2=1, grating order +1, Λ/λ=2, shift 1/2</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="+1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 42.00,3.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 126.00,3.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=1 f2=2, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+</div>
+</article>
+<article class="stage">
+<header>Stage 2 · slab B · left bit 1 · symbol 0 · head 1 → 0</header>
+<p class="spots">spot (1/2, 0) → (0, 3/4) · route slab A</p>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=1 f2=2, grating order -1, Λ/λ=2, shift -1</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="-1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,3.00 42.00,45.00 0.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,3.00 84.00,45.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,3.00 126.00,45.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,3.00 168.00,45.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=2 f2=1, grating order +1, Λ/λ=4/3, shift 3/4</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="4/3" data-order="+1" data-teeth="6"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 28.00,3.00 28.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="28.00,45.00 56.00,3.00 56.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="56.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 112.00,3.00 112.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="112.00,45.00 140.00,3.00 140.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="140.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+</div>
+</article>
+<article class="stage">
+<header>Stage 3 · slab A · left bit 0 · symbol 1 · head 0 → -1</header>
+<p class="spots">spot (0, 3/4) → (0, 3/8) · route slab B</p>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=1 f2=2, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+<figure>
+<figcaption>z · lens f1=2 f2=1, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+</div>
+</article>
+<article class="stage">
+<header>Stage 4 · slab B · left bit 0 · symbol 0 · head -1 → -2</header>
+<p class="spots">spot (0, 3/8) → (0, 7/16) · route slab A</p>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=1 f2=2, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+<figure>
+<figcaption>z · lens f1=2 f2=1, grating order +1, Λ/λ=4, shift 1/4</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="4" data-order="+1" data-teeth="2"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+</div>
+</article>
+<article class="stage">
+<header>Stage 5 · slab A · left bit 0 · symbol 0 · head -2 → -1</header>
+<p class="spots">spot (0, 7/16) → (1/2, 7/8) · route slab B</p>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=2 f2=1, grating order +1, Λ/λ=2, shift 1/2</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="+1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 42.00,3.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 126.00,3.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=1 f2=2, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+</div>
+</article>
+<article class="stage">
+<header>Stage 6 · slab B · left bit 1 · symbol 1 · head -1 → 0</header>
+<p class="spots">spot (1/2, 7/8) → (3/4, 3/4) · absorber</p>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=2 f2=1, grating order +1, Λ/λ=2, shift 1/2</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="+1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 42.00,3.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 126.00,3.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=1 f2=2, grating order -1, Λ/λ=2, shift -1</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="-1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,3.00 42.00,45.00 0.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,3.00 84.00,45.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,3.00 126.00,45.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,3.00 168.00,45.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+</div>
+</article>
+</section>
+<section>
+<h2>All quadrants</h2>
+<div class="quads">
+<article class="quad onpath">
+<h3>slab A · left bit 0 · symbol 0</h3>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=2 f2=1, grating order +1, Λ/λ=2, shift 1/2</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="+1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 42.00,3.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 126.00,3.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=1 f2=2, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+</div>
+<p class="route">head + 1 · slab B</p>
+</article>
+<article class="quad onpath">
+<h3>slab A · left bit 0 · symbol 1</h3>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=1 f2=2, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+<figure>
+<figcaption>z · lens f1=2 f2=1, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+</div>
+<p class="route">head - 1 · slab B</p>
+</article>
+<article class="quad">
+<h3>slab A · left bit 1 · symbol 0</h3>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=2 f2=1, grating order +1, Λ/λ=2, shift 1/2</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="+1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 42.00,3.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 126.00,3.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=1 f2=2, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+</div>
+<p class="route">head + 1 · slab B</p>
+</article>
+<article class="quad">
+<h3>slab A · left bit 1 · symbol 1</h3>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=1 f2=2, grating order -1, Λ/λ=2, shift -1</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="-1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,3.00 42.00,45.00 0.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,3.00 84.00,45.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,3.00 126.00,45.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,3.00 168.00,45.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=2 f2=1, grating order +1, Λ/λ=2, shift 1/2</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="+1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 42.00,3.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 126.00,3.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+</div>
+<p class="route">head - 1 · slab B</p>
+</article>
+<article class="quad onpath">
+<h3>slab B · left bit 0 · symbol 0</h3>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=1 f2=2, grating order 0</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="" data-order="0" data-teeth="0"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><text x="84" y="28" text-anchor="middle" font-size="12" fill="#1c2430">order 0</text></svg></figure>
+<figure>
+<figcaption>z · lens f1=2 f2=1, grating order +1, Λ/λ=4, shift 1/4</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="4" data-order="+1" data-teeth="2"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+</div>
+<p class="route">head - 1 · slab A</p>
+</article>
+<article class="quad">
+<h3>slab B · left bit 0 · symbol 1</h3>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=2 f2=1, grating order +1, Λ/λ=2, shift 1/2</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="+1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 42.00,3.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 126.00,3.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=1 f2=2, grating order -1, Λ/λ=2, shift -1</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="-1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,3.00 42.00,45.00 0.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,3.00 84.00,45.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,3.00 126.00,45.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,3.00 168.00,45.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+</div>
+<p class="route">head + 1 · absorber</p>
+</article>
+<article class="quad onpath">
+<h3>slab B · left bit 1 · symbol 0</h3>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=1 f2=2, grating order -1, Λ/λ=2, shift -1</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="-1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,3.00 42.00,45.00 0.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,3.00 84.00,45.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,3.00 126.00,45.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,3.00 168.00,45.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=2 f2=1, grating order +1, Λ/λ=4/3, shift 3/4</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="4/3" data-order="+1" data-teeth="6"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 28.00,3.00 28.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="28.00,45.00 56.00,3.00 56.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="56.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 112.00,3.00 112.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="112.00,45.00 140.00,3.00 140.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="140.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+</div>
+<p class="route">head - 1 · slab A</p>
+</article>
+<article class="quad onpath">
+<h3>slab B · left bit 1 · symbol 1</h3>
+<div class="axes">
+<figure>
+<figcaption>y · lens f1=2 f2=1, grating order +1, Λ/λ=2, shift 1/2</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="+1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,45.00 42.00,3.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,45.00 84.00,3.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,45.00 126.00,3.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,45.00 168.00,3.00 168.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+<figure>
+<figcaption>z · lens f1=1 f2=2, grating order -1, Λ/λ=2, shift -1</figcaption>
+<svg class="grating" viewBox="0 0 168 48" width="168" height="48" data-period="2" data-order="-1" data-teeth="4"><rect width="168" height="48" fill="#d5e4f2" stroke="#1c2430"/><polygon points="0.00,3.00 42.00,45.00 0.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="42.00,3.00 84.00,45.00 42.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="84.00,3.00 126.00,45.00 84.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/><polygon points="126.00,3.00 168.00,45.00 126.00,45.00" fill="#e07a3d" stroke="#1c2430" stroke-width="1"/></svg></figure>
+</div>
+<p class="route">head + 1 · absorber</p>
+</article>
+</div>
+</section>
+</main>
+</body>
+</html>
